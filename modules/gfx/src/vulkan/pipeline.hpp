@@ -11,12 +11,16 @@ VkShaderModule create_shader_module(VkDevice             device,
                                     std::uint32_t const* code,
                                     std::size_t          size_bytes);
 
-// Per-instance vertex data of solid.vert (one quad per draw_cmd).
+// Per-instance vertex data of solid.vert: one quad per shape or glyph.
 struct solid_instance
 {
     float rect[4];   // left, top, right, bottom (logical units)
     float color[4];  // premultiplied rgba
-    float params[2]; // corner radius, line width (logical; 0 = fill)
+    float params[4]; // corner radius, line width (logical; 0 = fill), kind, unused
+    float uv[4];     // glyph: atlas rect, normalized
+
+    static constexpr float shape = 0.0f;
+    static constexpr float glyph = 1.0f;
 };
 
 // Push constant block of solid.vert.
@@ -26,10 +30,11 @@ struct solid_push_constants
     float scale;       // logical -> physical
 };
 
-// Instanced SDF quads: filled / rounded / stroked rects in one pipeline.
+// One pipeline for everything: SDF rects (filled / rounded / stroked) and
+// glyphs sampled from the atlas (set 0, binding 0), so text never breaks a batch.
 struct solid_pipeline
 {
-    void create(VkDevice device, VkFormat color_format);
+    void create(VkDevice device, VkFormat color_format, VkDescriptorSetLayout atlas_layout);
     void destroy(VkDevice device);
 
     VkFormat         format   = VK_FORMAT_UNDEFINED;

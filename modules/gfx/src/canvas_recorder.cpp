@@ -34,6 +34,11 @@ canvas_recorder::command
 canvas_recorder::at(std::size_t i) const
 {
     auto const& c = _list->commands().at(i);
-    return {c.bounds, c.paint, c.radius, c.line_width};
+    if (c.op != draw_op::text) return {c.bounds, c.paint, c.radius, c.line_width, false, 0};
+
+    std::size_t glyphs = 0;
+    for (auto const& run : _list->texts().at(c.text).text.runs())
+        glyphs += run.glyphs.size();
+    return {c.bounds, c.paint, 0.0f, 0.0f, true, glyphs};
 }
 } // namespace pure::gfx

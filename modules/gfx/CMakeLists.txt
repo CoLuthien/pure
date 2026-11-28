@@ -2,6 +2,7 @@ pure_add_module(gfx
    SOURCES
       src/canvas.cpp
       src/canvas_recorder.cpp
+      src/glyph_atlas.cpp
       src/render_device.cpp
       src/render_surface.cpp
       src/vulkan/surface.cpp
@@ -10,6 +11,7 @@ pure_add_module(gfx
       src/vulkan/vma.cpp
    PUBLIC_DEPS
       pure::core
+      pure::text
    PRIVATE_DEPS
       volk
       GPUOpen::VulkanMemoryAllocator

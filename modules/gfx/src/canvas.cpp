@@ -72,4 +72,65 @@ canvas::stroke_rect(rect const& r)
     auto const& s = _list.state();
     _list.add({draw_op::stroke_rect, r.move(s.offset), s.clip, s.stroke, 0.0f, s.line_width});
 }
+
+void
+canvas::font(pure::font const& f)
+{
+    _list.state().font = f;
+}
+
+void
+canvas::text_align(int align)
+{
+    _list.state().text_align = align;
+}
+
+void
+canvas::fill_text(std::string_view utf8, point p)
+{
+    fill_text(shaped_text(_list.state().font, utf8), p);
+}
+
+void
+canvas::fill_text(shaped_text const& text, point p)
+{
+    auto const& s = _list.state();
+    auto const  m = text.metrics();
+
+    switch (s.text_align & 3)
+    {
+    case right:
+        p.x -= m.width;
+        break;
+    case center:
+        p.x -= m.width / 2;
+        break;
+    default:
+        break;
+    }
+    switch (s.text_align & 12)
+    {
+    case top:
+        p.y += m.ascent;
+        break;
+    case middle:
+        p.y += (m.ascent - m.descent) / 2;
+        break;
+    case bottom:
+        p.y -= m.descent;
+        break;
+    default:
+        break;
+    }
+
+    point const origin = p + s.offset;
+    rect const  bounds{origin.x, origin.y - m.ascent, origin.x + m.width, origin.y + m.descent};
+    _list.add_text({text, origin}, {draw_op::text, bounds, s.clip, s.fill});
+}
+
+text_metrics
+canvas::measure_text(std::string_view utf8) const
+{
+    return shaped_text(_list.state().font, utf8).metrics();
+}
 } // namespace pure::gfx

@@ -3,6 +3,8 @@
 
 #include "device_impl.hpp"
 #include "draw_list.hpp"
+#include "glyph_atlas.hpp"
+#include "vulkan/buffer.hpp"
 #include "vulkan/pipeline.hpp"
 #include "vulkan/surface.hpp"
 #include "vulkan/swapchain.hpp"
@@ -10,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <vector>
 
 namespace pure::gfx
@@ -18,55 +21,13 @@ namespace
 {
 constexpr std::uint32_t frames_in_flight = 2;
 
-// Host-visible, persistently mapped vertex buffer of solid_instance; grows.
-struct instance_buffer
-{
-    VkBuffer      buffer     = VK_NULL_HANDLE;
-    VmaAllocation allocation = nullptr;
-    void*         mapped     = nullptr;
-    std::size_t   capacity   = 0; // in instances
-
-    void reserve(VmaAllocator allocator, std::size_t count)
-    {
-        if (count <= capacity) return;
-        destroy(allocator);
-
-        std::size_t const new_capacity = std::max<std::size_t>(count, 256);
-
-        VkBufferCreateInfo buffer_info{};
-        buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        buffer_info.size  = new_capacity * sizeof(vulkan::solid_instance);
-        buffer_info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
-
-        VmaAllocationCreateInfo alloc_info{};
-        alloc_info.usage = VMA_MEMORY_USAGE_AUTO;
-        alloc_info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                           VMA_ALLOCATION_CREATE_MAPPED_BIT;
-
-        VmaAllocationInfo info{};
-        vulkan::check(
-            vmaCreateBuffer(allocator, &buffer_info, &alloc_info, &buffer, &allocation, &info),
-            "vmaCreateBuffer");
-        mapped   = info.pMappedData;
-        capacity = new_capacity;
-    }
-
-    void destroy(VmaAllocator allocator)
-    {
-        if (buffer) vmaDestroyBuffer(allocator, buffer, allocation);
-        buffer     = VK_NULL_HANDLE;
-        allocation = nullptr;
-        mapped     = nullptr;
-        capacity   = 0;
-    }
-};
-
 struct frame_data
 {
-    VkCommandBuffer cmd             = VK_NULL_HANDLE;
-    VkSemaphore     image_available = VK_NULL_HANDLE;
-    VkFence         in_flight       = VK_NULL_HANDLE;
-    instance_buffer instances;
+    VkCommandBuffer     cmd             = VK_NULL_HANDLE;
+    VkSemaphore         image_available = VK_NULL_HANDLE;
+    VkFence             in_flight       = VK_NULL_HANDLE;
+    vulkan::host_buffer instances; // vertex buffer of solid_instance
+    vulkan::host_buffer staging;   // glyph atlas uploads
 };
 
 struct batch
@@ -97,41 +58,10 @@ operator==(VkRect2D const& a, VkRect2D const& b)
            a.extent.width == b.extent.width && a.extent.height == b.extent.height;
 }
 
-vulkan::solid_instance
-to_instance(draw_cmd const& cmd)
+std::array<float, 4>
+premultiplied(color c)
 {
-    float const a = cmd.paint.alpha;
-    return {{cmd.bounds.left, cmd.bounds.top, cmd.bounds.right, cmd.bounds.bottom},
-            {cmd.paint.red * a, cmd.paint.green * a, cmd.paint.blue * a, a},
-            {cmd.radius, cmd.line_width}};
-}
-
-void
-transition(VkCommandBuffer       cmd,
-           VkImage               image,
-           VkImageLayout         from,
-           VkImageLayout         to,
-           VkPipelineStageFlags2 src_stage,
-           VkAccessFlags2        src_access,
-           VkPipelineStageFlags2 dst_stage,
-           VkAccessFlags2        dst_access)
-{
-    VkImageMemoryBarrier2 barrier{};
-    barrier.sType            = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-    barrier.srcStageMask     = src_stage;
-    barrier.srcAccessMask    = src_access;
-    barrier.dstStageMask     = dst_stage;
-    barrier.dstAccessMask    = dst_access;
-    barrier.oldLayout        = from;
-    barrier.newLayout        = to;
-    barrier.image            = image;
-    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-
-    VkDependencyInfo dep{};
-    dep.sType                   = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-    dep.imageMemoryBarrierCount = 1;
-    dep.pImageMemoryBarriers    = &barrier;
-    vkCmdPipelineBarrier2(cmd, &dep);
+    return {c.red * c.alpha, c.green * c.alpha, c.blue * c.alpha, c.alpha};
 }
 } // namespace
 
@@ -151,6 +81,7 @@ struct render_surface::impl
             if (!present) throw std::runtime_error("pure: GPU queue cannot present to this window");
 
             create_frames();
+            atlas.create(device.device, device.allocator);
             rebuild();
         }
         catch (...)
@@ -220,7 +151,7 @@ struct render_surface::impl
         if (pipeline.format != swapchain.format())
         {
             pipeline.destroy(device.device);
-            pipeline.create(device.device, swapchain.format());
+            pipeline.create(device.device, swapchain.format(), atlas.set_layout);
         }
     }
 
@@ -239,6 +170,7 @@ struct render_surface::impl
         for (auto& f : frames)
         {
             f.instances.destroy(device.allocator);
+            f.staging.destroy(device.allocator);
             if (f.image_available) vkDestroySemaphore(device.device, f.image_available, nullptr);
             if (f.in_flight) vkDestroyFence(device.device, f.in_flight, nullptr);
             f = {};
@@ -248,32 +180,104 @@ struct render_surface::impl
         pool = VK_NULL_HANDLE;
 
         pipeline.destroy(device.device);
+        atlas.destroy(device.device, device.allocator);
         swapchain.destroy(device.device);
         if (surface) vkDestroySurfaceKHR(device.instance, surface, nullptr);
         surface = VK_NULL_HANDLE;
     }
 
-    // draw_list -> instance buffer + scissor batches
+    // ------------------------------------------------------------------ frame
+
+    void add_instance(vulkan::solid_instance const& inst, VkRect2D const& scissor)
+    {
+        auto const index = static_cast<std::uint32_t>(instances.size());
+        instances.push_back(inst);
+        if (batches.empty() || !(batches.back().scissor == scissor))
+            batches.push_back({scissor, index, 0});
+        ++batches.back().count;
+    }
+
+    void add_shape(draw_cmd const& cmd, VkRect2D const& scissor)
+    {
+        auto const c = premultiplied(cmd.paint);
+        add_instance({{cmd.bounds.left, cmd.bounds.top, cmd.bounds.right, cmd.bounds.bottom},
+                      {c[0], c[1], c[2], c[3]},
+                      {cmd.radius, cmd.line_width, vulkan::solid_instance::shape, 0.0f},
+                      {}},
+                     scissor);
+    }
+
+    // Returns false if a glyph didn't fit in the atlas (it is skipped).
+    bool add_text(draw_cmd const& cmd, text_draw const& t, VkRect2D const& scissor)
+    {
+        bool        complete   = true;
+        auto const  c          = premultiplied(cmd.paint);
+        float const pixel_size = t.text.get_font().size() * scale;
+        float const inv_size   = 1.0f / float(glyph_atlas::size);
+
+        for (auto const& run : t.text.runs())
+        {
+            for (auto const& g : run.glyphs)
+            {
+                auto const* e = atlas.find(*run.face, g.index, pixel_size);
+                if (!e)
+                {
+                    complete = false;
+                    continue;
+                }
+                if (e->w == 0) continue;
+
+                // Snap the pen to the physical pixel grid, then place the bitmap.
+                float const x = std::round((t.origin.x + g.x) * scale) + float(e->left);
+                float const y = std::round((t.origin.y + g.y) * scale) - float(e->top);
+                add_instance({{x / scale, y / scale, (x + e->w) / scale, (y + e->h) / scale},
+                              {c[0], c[1], c[2], c[3]},
+                              {0.0f, 0.0f, vulkan::solid_instance::glyph, 0.0f},
+                              {e->x * inv_size,
+                               e->y * inv_size,
+                               (e->x + e->w) * inv_size,
+                               (e->y + e->h) * inv_size}},
+                             scissor);
+            }
+        }
+        return complete;
+    }
+
+    // draw_list -> instances + scissor batches. Returns false if the glyph
+    // atlas overflowed.
+    bool build_instances()
+    {
+        instances.clear();
+        batches.clear();
+
+        auto const ext      = swapchain.image_extent();
+        bool       complete = true;
+        for (auto const& cmd : list.commands())
+        {
+            VkRect2D const scissor = to_scissor(cmd.clip, scale, ext);
+            if (cmd.op == draw_op::text)
+                complete &= add_text(cmd, list.texts()[cmd.text], scissor);
+            else
+                add_shape(cmd, scissor);
+        }
+        return complete;
+    }
+
     void upload(frame_data& f)
     {
-        auto const& cmds = list.commands();
-        auto const  ext  = swapchain.image_extent();
-
-        batches.clear();
-        if (cmds.empty()) return;
-
-        f.instances.reserve(device.allocator, cmds.size());
-        auto* out = static_cast<vulkan::solid_instance*>(f.instances.mapped);
-
-        for (std::uint32_t i = 0; i < cmds.size(); ++i)
+        if (!build_instances())
         {
-            out[i]                 = to_instance(cmds[i]);
-            VkRect2D const scissor = to_scissor(cmds[i].clip, scale, ext);
-            if (batches.empty() || !(batches.back().scissor == scissor))
-                batches.push_back({scissor, i, 0});
-            ++batches.back().count;
+            // Atlas full: start over with only this frame's glyphs. If even
+            // that doesn't fit, the overflowing glyphs are skipped.
+            atlas.reset();
+            build_instances();
         }
-        vmaFlushAllocation(device.allocator, f.instances.allocation, 0, VK_WHOLE_SIZE);
+        if (instances.empty()) return;
+
+        auto const bytes = instances.size() * sizeof(vulkan::solid_instance);
+        f.instances.reserve(device.allocator, bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        std::memcpy(f.instances.mapped, instances.data(), bytes);
+        f.instances.flush(device.allocator);
     }
 
     void record(frame_data& f, std::uint32_t image_index, color clear)
@@ -288,25 +292,26 @@ struct render_surface::impl
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         vulkan::check(vkBeginCommandBuffer(cmd, &begin), "vkBeginCommandBuffer");
 
-        transition(cmd,
-                   image,
-                   VK_IMAGE_LAYOUT_UNDEFINED,
-                   VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                   VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                   0,
-                   VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                   VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+        atlas.record_uploads(cmd, f.staging, device.allocator); // outside rendering
 
+        vulkan::image_barrier(cmd,
+                              image,
+                              VK_IMAGE_LAYOUT_UNDEFINED,
+                              VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                              VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                              0,
+                              VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                              VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+        auto const                clear_color = premultiplied(clear);
         VkRenderingAttachmentInfo attachment{};
         attachment.sType            = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
         attachment.imageView        = swapchain.view(image_index);
         attachment.imageLayout      = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         attachment.loadOp           = VK_ATTACHMENT_LOAD_OP_CLEAR;
         attachment.storeOp          = VK_ATTACHMENT_STORE_OP_STORE;
-        attachment.clearValue.color = {{clear.red * clear.alpha,
-                                        clear.green * clear.alpha,
-                                        clear.blue * clear.alpha,
-                                        clear.alpha}};
+        attachment.clearValue.color = {
+            {clear_color[0], clear_color[1], clear_color[2], clear_color[3]}};
 
         VkRenderingInfo rendering{};
         rendering.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
@@ -321,6 +326,14 @@ struct render_surface::impl
             VkViewport viewport{0.0f, 0.0f, float(ext.width), float(ext.height), 0.0f, 1.0f};
             vkCmdSetViewport(cmd, 0, 1, &viewport);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.pipeline);
+            vkCmdBindDescriptorSets(cmd,
+                                    VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                    pipeline.layout,
+                                    0,
+                                    1,
+                                    &atlas.descriptor_set,
+                                    0,
+                                    nullptr);
 
             vulkan::solid_push_constants const push{{float(ext.width), float(ext.height)}, scale};
             vkCmdPushConstants(
@@ -339,14 +352,14 @@ struct render_surface::impl
 
         vkCmdEndRendering(cmd);
 
-        transition(cmd,
-                   image,
-                   VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                   VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-                   VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                   VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                   VK_PIPELINE_STAGE_2_NONE,
-                   0);
+        vulkan::image_barrier(cmd,
+                              image,
+                              VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                              VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                              VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                              VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                              VK_PIPELINE_STAGE_2_NONE,
+                              0);
 
         vulkan::check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
     }
@@ -400,15 +413,17 @@ struct render_surface::impl
     VkSurfaceKHR                             surface = VK_NULL_HANDLE;
     vulkan::swapchain                        swapchain;
     vulkan::solid_pipeline                   pipeline;
+    glyph_atlas                              atlas;
     std::vector<VkSemaphore>                 render_finished; // one per swapchain image
     VkCommandPool                            pool = VK_NULL_HANDLE;
     std::array<frame_data, frames_in_flight> frames{};
     std::uint32_t                            frame_index   = 0;
     bool                                     needs_rebuild = false;
 
-    draw_list          list;
-    canvas             cnv;
-    std::vector<batch> batches;
+    draw_list                           list;
+    canvas                              cnv;
+    std::vector<vulkan::solid_instance> instances; // CPU staging of this frame's instances
+    std::vector<batch>                  batches;
 };
 
 render_surface::render_surface(render_device&              device,

@@ -19,10 +19,12 @@ class PURE_API canvas_recorder
 public:
     struct command
     {
-        rect  bounds; // logical units, translation applied
-        color paint;
-        float radius;
-        float line_width; // 0 = fill
+        rect        bounds; // logical units, translation applied (text: its ink box)
+        color       paint;
+        float       radius;
+        float       line_width; // 0 = fill
+        bool        is_text;
+        std::size_t glyphs; // text: number of glyphs
     };
 
     canvas_recorder();

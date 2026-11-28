@@ -28,7 +28,7 @@ create_shader_module(VkDevice device, std::uint32_t const* code, std::size_t siz
 }
 
 void
-solid_pipeline::create(VkDevice device, VkFormat color_format)
+solid_pipeline::create(VkDevice device, VkFormat color_format, VkDescriptorSetLayout atlas_layout)
 {
     format = color_format;
 
@@ -39,6 +39,8 @@ solid_pipeline::create(VkDevice device, VkFormat color_format)
 
     VkPipelineLayoutCreateInfo layout_info{};
     layout_info.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    layout_info.setLayoutCount         = 1;
+    layout_info.pSetLayouts            = &atlas_layout;
     layout_info.pushConstantRangeCount = 1;
     layout_info.pPushConstantRanges    = &push;
     check(vkCreatePipelineLayout(device, &layout_info, nullptr, &layout), "vkCreatePipelineLayout");
@@ -63,16 +65,17 @@ solid_pipeline::create(VkDevice device, VkFormat color_format)
     binding.stride    = sizeof(solid_instance);
     binding.inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
 
-    VkVertexInputAttributeDescription attributes[3]{};
+    VkVertexInputAttributeDescription attributes[4]{};
     attributes[0] = {0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(solid_instance, rect)};
     attributes[1] = {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(solid_instance, color)};
-    attributes[2] = {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(solid_instance, params)};
+    attributes[2] = {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(solid_instance, params)};
+    attributes[3] = {3, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(solid_instance, uv)};
 
     VkPipelineVertexInputStateCreateInfo vertex_input{};
     vertex_input.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     vertex_input.vertexBindingDescriptionCount   = 1;
     vertex_input.pVertexBindingDescriptions      = &binding;
-    vertex_input.vertexAttributeDescriptionCount = 3;
+    vertex_input.vertexAttributeDescriptionCount = 4;
     vertex_input.pVertexAttributeDescriptions    = attributes;
 
     VkPipelineInputAssemblyStateCreateInfo input_assembly{};

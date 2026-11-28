@@ -7,6 +7,7 @@ pure_add_module(element
       src/layer.cpp
       src/button.cpp
       src/box.cpp
+      src/label.cpp
    PUBLIC_DEPS
       pure::core
       pure::gfx
