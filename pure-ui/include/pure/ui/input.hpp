@@ -1,5 +1,6 @@
 #pragma once
 
+#include <pure/ui/export.hpp>
 #include <pure/ui/point.hpp>
 
 #include <cstddef>
@@ -14,6 +15,9 @@ enum modifier : int
     mod_alt     = 1 << 2,
     mod_super   = 1 << 3,
 };
+
+// Modifier keys held right now (mod_* flags), e.g. for Ctrl+wheel in scroll().
+PURE_API int keyboard_modifiers();
 
 enum class mouse_button_kind
 {

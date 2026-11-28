@@ -109,6 +109,12 @@ native_window::cursor(cursor_type)
 {
 }
 
+int
+keyboard_modifiers()
+{
+    return 0; // TODO
+}
+
 std::string
 clipboard_text()
 {

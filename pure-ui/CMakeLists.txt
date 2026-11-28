@@ -23,6 +23,7 @@ add_library(pure_ui SHARED
    src/element/box.cpp
    src/element/label.cpp
    src/element/text_box.cpp
+   src/element/scroller.cpp
 )
 add_library(pure::ui ALIAS pure_ui)
 

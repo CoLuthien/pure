@@ -579,6 +579,12 @@ native_window::cursor(cursor_type type)
     SetCursor(_impl->cursor); // now, not at the next mouse move
 }
 
+int
+keyboard_modifiers()
+{
+    return current_modifiers();
+}
+
 std::string
 clipboard_text()
 {

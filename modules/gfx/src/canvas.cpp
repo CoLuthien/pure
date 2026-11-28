@@ -122,6 +122,13 @@ canvas::clip(rect const& r)
     s.clip  = intersect(s.clip, r.move(s.offset));
 }
 
+rect
+canvas::clip_bounds() const
+{
+    auto const& s = _list.state();
+    return s.clip.move({-s.offset.x, -s.offset.y});
+}
+
 void
 canvas::fill_color(color c)
 {

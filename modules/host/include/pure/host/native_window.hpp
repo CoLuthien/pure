@@ -86,6 +86,9 @@ void stop_event_loop();
 // run_event_loop(). The only thread-safe entry point into the UI.
 void post(std::function<void()> fn);
 
+// Modifier keys held right now (mod_* flags).
+int keyboard_modifiers();
+
 // System clipboard, UTF-8 text (UI thread).
 std::string clipboard_text();
 void        set_clipboard_text(std::string_view utf8);

@@ -14,6 +14,7 @@ add_executable(pure_tests
    canvas_test.cpp
    path_test.cpp
    text_box_test.cpp
+   scroller_test.cpp
 )
 target_link_libraries(pure_tests PRIVATE pure::ui)
 target_include_directories(pure_tests PRIVATE

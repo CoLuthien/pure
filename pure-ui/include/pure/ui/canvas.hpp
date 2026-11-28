@@ -56,6 +56,10 @@ public:
     void translate(point offset);
     void clip(rect const& r); // intersected with the current clip
 
+    // The visible area in current (translated) coordinates: what lies outside
+    // is clipped away, so large content can skip drawing it.
+    rect clip_bounds() const;
+
     void fill_color(color c);
     void stroke_color(color c);
     void line_width(float width);

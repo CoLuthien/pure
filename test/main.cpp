@@ -12,6 +12,7 @@ void composite_tests();
 void canvas_tests();
 void path_tests();
 void text_box_tests();
+void scroller_tests();
 
 int
 main()
@@ -26,6 +27,7 @@ main()
     canvas_tests();
     path_tests();
     text_box_tests();
+    scroller_tests();
 
     if (pure::test::failures) std::fprintf(stderr, "%d check(s) failed\n", pure::test::failures);
     return pure::test::failures ? 1 : 0;
