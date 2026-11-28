@@ -142,6 +142,38 @@ public:
         c.fill_rect({px - 1, visible.r.top, px + 1, visible.r.bottom});
     }
 
+    // Editing: double-click an empty spot adds a note (snapped to the beat),
+    // right-click a note removes it. The notes are plain app data: change
+    // them, then invalidate().
+    bool wants_control() const override { return true; }
+
+    bool click(pure::context const& ctx, pure::mouse_button btn) override
+    {
+        if (!btn.down) return true;
+        auto const& b    = ctx.bounds;
+        float const beat = b.width() / float(bars * beats_per_bar);
+        float const at   = (btn.pos.x - b.left) / beat;
+        int const   row  = int((btn.pos.y - b.top) / row_height);
+        int const   key  = lowest_key + key_count - 1 - row;
+        auto under       = std::find_if(_s.notes.begin(), _s.notes.end(), [&](note_event const& n) {
+            return n.key == key && at >= n.start && at < n.start + n.length;
+        });
+
+        if (btn.kind == pure::mouse_button_kind::right && under != _s.notes.end())
+        {
+            _s.notes.erase(under);
+            invalidate();
+        }
+        else if (btn.kind == pure::mouse_button_kind::left && btn.num_clicks >= 2 &&
+                 under == _s.notes.end())
+        {
+            static char const* const syllables[] = {"라", "랄", "루", "나", "아"};
+            _s.notes.push_back({std::floor(at), 0.95f, key, syllables[_s.notes.size() % 5]});
+            invalidate();
+        }
+        return true;
+    }
+
 private:
     struct rect_
     {
@@ -313,10 +345,10 @@ main(int argc, char* argv[])
         playing = !playing;
         if (playing) win.animate();
     };
-    auto hint =
-        pure::label("휠: 세로   Shift+휠: 가로   Ctrl+휠: 시간 줌   가운데 버튼 드래그: 이동",
-                    {.size = 12},
-                    colors::dim);
+    auto hint = pure::label(
+        "더블클릭: 노트 추가   우클릭: 삭제   Shift+휠: 가로   Ctrl+휠: 줌   가운데 드래그: 이동",
+        {.size = 12},
+        colors::dim);
 
     auto toolbar = pure::vsize(36,
                                pure::htile(pure::hsize(140, pure::hold(play)),
