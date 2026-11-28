@@ -1,7 +1,67 @@
 #include <pure/ui/composite.hpp>
 
+#include <algorithm>
+
 namespace pure
 {
+composite_base::composite_base(std::vector<element_ptr> children) : _children{std::move(children)}
+{
+}
+
+// ---------------------------------------------------------------------------- children
+
+int
+composite_base::index_of(element const& e) const
+{
+    for (std::size_t ix = 0; ix < _children.size(); ++ix)
+        if (_children[ix].get() == &e) return static_cast<int>(ix);
+    return -1;
+}
+
+void
+composite_base::add(element_ptr e)
+{
+    insert(_children.size(), std::move(e));
+}
+
+void
+composite_base::insert(std::size_t ix, element_ptr e)
+{
+    if (!e) return;
+    ix = std::min(ix, _children.size());
+    _children.insert(_children.begin() + static_cast<std::ptrdiff_t>(ix), std::move(e));
+    relayout();
+}
+
+bool
+composite_base::remove(element const& e)
+{
+    int const ix = index_of(e);
+    if (ix < 0) return false;
+    remove_at(static_cast<std::size_t>(ix));
+    return true;
+}
+
+void
+composite_base::remove_at(std::size_t ix)
+{
+    if (ix >= _children.size()) return;
+    // If the child is in the middle of its own event, the dispatcher holds
+    // another reference, so it is destroyed only when that event returns.
+    _children.erase(_children.begin() + static_cast<std::ptrdiff_t>(ix));
+    relayout();
+}
+
+void
+composite_base::clear()
+{
+    if (_children.empty()) return;
+    _children.clear();
+    relayout();
+}
+
+// ---------------------------------------------------------------------------- display
+
 composite_base::hit_info
 composite_base::hit_element(context const& ctx, point p, bool control) const
 {
@@ -12,23 +72,33 @@ composite_base::hit_element(context const& ctx, point p, bool control) const
         rect const        b  = bounds_of(ctx, ix);
         if (!b.includes(p)) continue;
 
-        element& e = at(ix);
-        if (control && !e.wants_control()) continue;
+        auto const& e = _children[ix];
+        if (control && !e->wants_control()) continue;
 
-        context ectx{ctx, &e, b};
-        if (e.hit_test(ectx, p, false, control)) return {&e, b, static_cast<int>(ix)};
+        context ectx{ctx, e.get(), b};
+        if (e->hit_test(ectx, p, false, control)) return {e, b, static_cast<int>(ix)};
     }
     return {};
+}
+
+composite_base::hit_info
+composite_base::find(context const& ctx, std::weak_ptr<element> const& tracked) const
+{
+    auto e = tracked.lock();
+    if (!e) return {};
+    int const ix = index_of(*e);
+    if (ix < 0) return {}; // removed from this composite
+    return {std::move(e), bounds_of(ctx, static_cast<std::size_t>(ix)), ix};
 }
 
 element*
 composite_base::hit_test(context const& ctx, point p, bool leaf, bool control)
 {
     auto const hit = hit_element(ctx, p, control);
-    if (!hit.element_ptr) return nullptr;
+    if (!hit.element) return nullptr;
     if (!leaf) return this;
-    context ectx{ctx, hit.element_ptr, hit.bounds};
-    return hit.element_ptr->hit_test(ectx, p, true, control);
+    context ectx{ctx, hit.element.get(), hit.bounds};
+    return hit.element->hit_test(ectx, p, true, control);
 }
 
 void
@@ -53,20 +123,25 @@ composite_base::layout(context const& ctx)
     }
 }
 
+// ---------------------------------------------------------------------------- control
+
 bool
 composite_base::wants_control() const
 {
-    for (std::size_t ix = 0; ix < size(); ++ix)
-        if (at(ix).wants_control()) return true;
-    return false;
+    return std::any_of(begin(), end(), [](auto const& e) { return e->wants_control(); });
 }
 
 bool
 composite_base::wants_focus() const
 {
-    for (std::size_t ix = 0; ix < size(); ++ix)
-        if (at(ix).wants_focus()) return true;
-    return false;
+    return std::any_of(begin(), end(), [](auto const& e) { return e->wants_focus(); });
+}
+
+int
+composite_base::focus_index() const
+{
+    auto const e = _focus.lock();
+    return e ? index_of(*e) : -1;
 }
 
 bool
@@ -75,98 +150,89 @@ composite_base::click(context const& ctx, mouse_button btn)
     if (btn.down)
     {
         auto const hit = hit_element(ctx, btn.pos, true);
-        if (!hit.element_ptr) return false;
+        if (!hit.element) return false;
 
-        if (hit.element_ptr->wants_focus()) _focus = hit.index;
+        if (hit.element->wants_focus()) _focus = hit.element;
 
-        context ectx{ctx, hit.element_ptr, hit.bounds};
-        if (hit.element_ptr->click(ectx, btn))
+        context ectx{ctx, hit.element.get(), hit.bounds};
+        if (hit.element->click(ectx, btn))
         {
-            _click_tracking = hit.index;
+            _click_tracking = hit.element;
             return true;
         }
         return false;
     }
 
     // button up goes to whoever took the button down, wherever the mouse is now
-    if (!valid(_click_tracking)) return false;
-    auto const ix   = static_cast<std::size_t>(_click_tracking);
-    _click_tracking = -1;
-    element& e      = at(ix);
-    context  ectx{ctx, &e, bounds_of(ctx, ix)};
-    e.click(ectx, btn);
+    auto const hit = find(ctx, _click_tracking);
+    _click_tracking.reset();
+    if (!hit.element) return false;
+    context ectx{ctx, hit.element.get(), hit.bounds};
+    hit.element->click(ectx, btn);
     return true;
 }
 
 void
 composite_base::drag(context const& ctx, mouse_button btn)
 {
-    if (!valid(_click_tracking)) return;
-    auto const ix = static_cast<std::size_t>(_click_tracking);
-    element&   e  = at(ix);
-    context    ectx{ctx, &e, bounds_of(ctx, ix)};
-    e.drag(ectx, btn);
+    auto const hit = find(ctx, _click_tracking);
+    if (!hit.element) return;
+    context ectx{ctx, hit.element.get(), hit.bounds};
+    hit.element->drag(ectx, btn);
 }
 
 bool
 composite_base::key(context const& ctx, key_info k)
 {
-    if (!valid(_focus)) return false;
-    auto const ix = static_cast<std::size_t>(_focus);
-    element&   e  = at(ix);
-    context    ectx{ctx, &e, bounds_of(ctx, ix)};
-    return e.key(ectx, k);
+    auto const hit = find(ctx, _focus);
+    if (!hit.element) return false;
+    context ectx{ctx, hit.element.get(), hit.bounds};
+    return hit.element->key(ectx, k);
 }
 
 bool
 composite_base::text(context const& ctx, text_info info)
 {
-    if (!valid(_focus)) return false;
-    auto const ix = static_cast<std::size_t>(_focus);
-    element&   e  = at(ix);
-    context    ectx{ctx, &e, bounds_of(ctx, ix)};
-    return e.text(ectx, info);
+    auto const hit = find(ctx, _focus);
+    if (!hit.element) return false;
+    context ectx{ctx, hit.element.get(), hit.bounds};
+    return hit.element->text(ectx, info);
 }
 
 bool
 composite_base::cursor(context const& ctx, point p, cursor_tracking status)
 {
     auto leave_tracked = [&] {
-        if (!valid(_cursor_tracking)) return;
-        auto const ix = static_cast<std::size_t>(_cursor_tracking);
-        element&   e  = at(ix);
-        context    ectx{ctx, &e, bounds_of(ctx, ix)};
-        e.cursor(ectx, p, cursor_tracking::leaving);
+        auto const tracked = find(ctx, _cursor_tracking);
+        _cursor_tracking.reset();
+        if (!tracked.element) return;
+        context ectx{ctx, tracked.element.get(), tracked.bounds};
+        tracked.element->cursor(ectx, p, cursor_tracking::leaving);
     };
 
     if (status == cursor_tracking::leaving)
     {
         leave_tracked();
-        _cursor_tracking = -1;
         return false;
     }
 
-    auto const hit = hit_element(ctx, p, false);
-    if (hit.index != _cursor_tracking) leave_tracked();
-    if (!hit.element_ptr)
-    {
-        _cursor_tracking = -1;
-        return false;
-    }
+    auto const hit  = hit_element(ctx, p, false);
+    bool const same = hit.element && hit.element == _cursor_tracking.lock();
+    if (!same) leave_tracked();
+    if (!hit.element) return false;
 
-    auto const child_status =
-        hit.index == _cursor_tracking ? cursor_tracking::hovering : cursor_tracking::entering;
-    _cursor_tracking = hit.index;
-    context ectx{ctx, hit.element_ptr, hit.bounds};
-    return hit.element_ptr->cursor(ectx, p, child_status);
+    _cursor_tracking = hit.element;
+    context ectx{ctx, hit.element.get(), hit.bounds};
+    return hit.element->cursor(
+        ectx, p, same ? cursor_tracking::hovering : cursor_tracking::entering);
 }
 
 bool
 composite_base::scroll(context const& ctx, point dir, point p)
 {
     auto const hit = hit_element(ctx, p, false);
-    if (!hit.element_ptr) return false;
-    context ectx{ctx, hit.element_ptr, hit.bounds};
-    return hit.element_ptr->scroll(ectx, dir, p);
+    if (!hit.element) return false;
+    context ectx{ctx, hit.element.get(), hit.bounds};
+    return hit.element->scroll(ectx, dir, p);
 }
 } // namespace pure

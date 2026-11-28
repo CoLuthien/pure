@@ -40,13 +40,15 @@ struct window::impl : host::window_listener, view
     }
 
     // Runs f(ctx) on the root element with an up-to-date layout.
+    // The root stays alive for the whole event, even if a handler replaces it.
     template <typename F>
     void dispatch(F&& f)
     {
         if (!content) return;
-        auto ctx = root_context(surface.get_canvas());
+        element_ptr const root = content;
+        auto              ctx  = root_context(surface.get_canvas());
         ensure_layout(ctx);
-        f(ctx);
+        f(ctx, *root);
     }
 
     // ------------------------------------------------------------------ view
@@ -97,46 +99,46 @@ struct window::impl : host::window_listener, view
     {
         dragging    = btn.down;
         drag_button = btn;
-        dispatch([&](context const& ctx) { content->click(ctx, btn); });
+        dispatch([&](context const& ctx, element& root) { root.click(ctx, btn); });
     }
 
     void on_cursor(point p) override
     {
         cursor_pos = p;
-        dispatch([&](context const& ctx) {
+        dispatch([&](context const& ctx, element& root) {
             if (dragging)
             {
                 auto btn = drag_button;
                 btn.pos  = p;
-                content->drag(ctx, btn);
+                root.drag(ctx, btn);
             }
             else
             {
-                content->cursor(ctx, p, cursor_tracking::hovering);
+                root.cursor(ctx, p, cursor_tracking::hovering);
             }
         });
     }
 
     void on_mouse_leave() override
     {
-        dispatch([&](context const& ctx) {
-            content->cursor(ctx, cursor_pos, cursor_tracking::leaving);
+        dispatch([&](context const& ctx, element& root) {
+            root.cursor(ctx, cursor_pos, cursor_tracking::leaving);
         });
     }
 
     void on_scroll(point delta, point p) override
     {
-        dispatch([&](context const& ctx) { content->scroll(ctx, delta, p); });
+        dispatch([&](context const& ctx, element& root) { root.scroll(ctx, delta, p); });
     }
 
     void on_key(key_info const& k) override
     {
-        dispatch([&](context const& ctx) { content->key(ctx, k); });
+        dispatch([&](context const& ctx, element& root) { root.key(ctx, k); });
     }
 
     void on_text(char32_t codepoint) override
     {
-        dispatch([&](context const& ctx) { content->text(ctx, {codepoint, 0}); });
+        dispatch([&](context const& ctx, element& root) { root.text(ctx, {codepoint, 0}); });
     }
 
     // ------------------------------------------------------------------ state

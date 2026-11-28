@@ -11,6 +11,8 @@ namespace pure
 class PURE_API vtile_element : public composite_base
 {
 public:
+    using composite_base::composite_base;
+
     view_limits limits(basic_context const& ctx) const override;
     void        layout(context const& ctx) override;
     rect        bounds_of(context const& ctx, std::size_t index) const override;
@@ -23,6 +25,8 @@ private:
 class PURE_API htile_element : public composite_base
 {
 public:
+    using composite_base::composite_base;
+
     view_limits limits(basic_context const& ctx) const override;
     void        layout(context const& ctx) override;
     rect        bounds_of(context const& ctx, std::size_t index) const override;

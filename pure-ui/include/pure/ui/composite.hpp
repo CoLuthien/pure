@@ -3,6 +3,7 @@
 #include <pure/ui/element.hpp>
 
 #include <cstddef>
+#include <memory>
 #include <vector>
 
 namespace pure
@@ -10,14 +11,50 @@ namespace pure
 // An element with many children, laid out by the derived class (bounds_of).
 // Routes input: click/drag go to the child that took the button-down,
 // cursor tracks entering/leaving children, key/text go to the focused child.
+//
+// Children can be added and removed at any time (UI thread), also from an
+// event handler of the child itself: the layout is redone and the window
+// redrawn automatically, and a child being removed during its own event
+// stays alive until that event returns. Input tracking follows the child
+// itself, not its position, so it survives insertions and removals.
 class PURE_API composite_base : public element
 {
 public:
-    // Storage
+    composite_base() = default;
+    explicit composite_base(std::vector<element_ptr> children);
 
-    virtual std::size_t size() const                                        = 0;
-    virtual element&    at(std::size_t ix) const                            = 0;
-    virtual rect        bounds_of(context const& ctx, std::size_t ix) const = 0;
+    // Children
+
+    std::size_t        size() const { return _children.size(); }
+    bool               empty() const { return _children.empty(); }
+    element&           at(std::size_t ix) const { return *_children[ix]; }
+    element_ptr const& child(std::size_t ix) const { return _children[ix]; }
+    auto               begin() const { return _children.begin(); }
+    auto               end() const { return _children.end(); }
+    int                index_of(element const& e) const; // -1: not a child
+
+    void add(element_ptr e);
+    void insert(std::size_t ix, element_ptr e); // ix > size(): appends
+    bool remove(element const& e);              // false: not a child
+    void remove_at(std::size_t ix);
+    void clear();
+
+    template <typename E>
+        requires concepts::Element<E> || concepts::ElementPtr<E>
+    void add(E&& e)
+    {
+        add(detail::to_element_ptr(std::forward<E>(e)));
+    }
+    template <typename E>
+        requires concepts::Element<E> || concepts::ElementPtr<E>
+    void insert(std::size_t ix, E&& e)
+    {
+        insert(ix, detail::to_element_ptr(std::forward<E>(e)));
+    }
+
+    // Layout (derived classes)
+
+    virtual rect bounds_of(context const& ctx, std::size_t ix) const = 0;
 
     // Display
 
@@ -36,40 +73,32 @@ public:
     bool scroll(context const& ctx, point dir, point p) override;
     bool wants_focus() const override;
 
-    int focus_index() const { return _focus; }
+    int focus_index() const; // -1: none
 
 protected:
     struct hit_info
     {
-        element* element_ptr = nullptr;
-        rect     bounds;
-        int      index = -1;
+        element_ptr element; // shared: stays alive while its event runs
+        rect        bounds;
+        int         index = -1;
     };
 
     virtual hit_info hit_element(context const& ctx, point p, bool control) const;
     virtual bool     reverse_index() const { return false; } // true: last child is on top
 
 private:
-    bool valid(int ix) const { return ix >= 0 && static_cast<std::size_t>(ix) < size(); }
+    hit_info find(context const& ctx, std::weak_ptr<element> const& tracked) const;
 
-    int _click_tracking  = -1;
-    int _cursor_tracking = -1;
-    int _focus           = -1;
+    std::vector<element_ptr> _children;
+    std::weak_ptr<element>   _click_tracking;
+    std::weak_ptr<element>   _cursor_tracking;
+    std::weak_ptr<element>   _focus;
 };
 
-// Children as a vector of shared elements.
+// Compatibility with elements' naming: composites store their children as a
+// vector of shared elements already.
 template <typename Base>
-class vector_composite : public Base, public std::vector<element_ptr>
-{
-public:
-    using base_type      = Base;
-    using container_type = std::vector<element_ptr>;
-    using Base::Base;
-
-    std::size_t size() const override { return container_type::size(); }
-    element&    at(std::size_t ix) const override { return *(*this)[ix]; }
-    using container_type::empty;
-};
+using vector_composite = Base;
 
 namespace detail
 {
@@ -77,10 +106,10 @@ template <typename Composite, typename... E>
 inline Composite
 make_composite(E&&... elements)
 {
-    Composite c;
-    c.reserve(sizeof...(elements));
-    (c.push_back(to_element_ptr(std::forward<E>(elements))), ...);
-    return c;
+    std::vector<element_ptr> children;
+    children.reserve(sizeof...(elements));
+    (children.push_back(to_element_ptr(std::forward<E>(elements))), ...);
+    return Composite{std::move(children)};
 }
 } // namespace detail
 } // namespace pure

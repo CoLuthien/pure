@@ -9,6 +9,8 @@ namespace pure
 class PURE_API layer_element : public composite_base
 {
 public:
+    using composite_base::composite_base;
+
     view_limits limits(basic_context const& ctx) const override;
     rect        bounds_of(context const& ctx, std::size_t index) const override;
 

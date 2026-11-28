@@ -1,5 +1,6 @@
 #include <pure/ui.hpp>
 
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <string>
@@ -34,17 +35,44 @@ make_button(pure::color c, char const* text)
     return b;
 }
 
+// A small numbered chip that removes itself from `list` when clicked.
+pure::element_ptr
+make_chip(pure::composite_base& list, int n)
+{
+    auto const chip_colors = std::array{colors::red, colors::green, colors::blue};
+    auto       body        = pure::layer(
+        pure::box(chip_colors[static_cast<std::size_t>(n) % chip_colors.size()], 6),
+        pure::align_center_middle(pure::label(std::to_string(n), {.size = 14}, colors::text)));
+    auto btn = pure::share(pure::button(std::move(body), 6));
+
+    auto chip =
+        pure::share(pure::right_margin(6, pure::hsize(40, pure::vsize(32, pure::hold(btn)))));
+    btn->on_click = [&list, self = chip.get()](bool) { list.remove(*self); };
+    return chip;
+}
+
 int
 main(int argc, char* argv[])
 {
     pure::app    app{argc, argv, "hello"};
     pure::window win{app, "Hello, pure", {640, 480}};
 
-    auto buttons = pure::vsize(
-        48,
-        pure::htile(pure::right_margin(10, pure::hold(make_button(colors::red, "Red"))),
-                    pure::right_margin(10, pure::hold(make_button(colors::green, "Green"))),
-                    make_button(colors::blue, "파랑")));
+    // Grows and shrinks at run time.
+    auto chips = pure::share(pure::htile());
+    int  next  = 1;
+
+    auto add      = make_button(colors::green, "추가 (+)");
+    add->on_click = [&](bool) { chips->add(make_chip(*chips, next++)); };
+
+    auto remove      = make_button(colors::red, "삭제 (−)");
+    remove->on_click = [&](bool) {
+        if (!chips->empty()) chips->remove_at(chips->size() - 1);
+    };
+
+    auto buttons = pure::vsize(48,
+                               pure::htile(pure::right_margin(10, pure::hold(add)),
+                                           pure::right_margin(10, pure::hold(remove)),
+                                           make_button(colors::blue, "파랑")));
 
     auto text = pure::vtile(
         pure::align_center(
@@ -66,8 +94,9 @@ main(int argc, char* argv[])
     // Updated from a worker thread: the label redraws itself once posted.
     auto status = pure::share(pure::label("worker: starting", {.size = 14}, colors::green));
 
-    auto panel_body =
-        pure::vtile(text, pure::top_margin(24, pure::align_center(pure::hold(status))));
+    auto panel_body = pure::vtile(text,
+                                  pure::top_margin(24, pure::align_center(pure::hold(status))),
+                                  pure::top_margin(16, pure::align_center(pure::hold(chips))));
 
     auto panel = pure::top_margin(
         20, pure::layer(pure::box(colors::panel, 8), pure::align_center_middle(panel_body)));
