@@ -100,20 +100,24 @@ glyph_atlas::destroy(VkDevice device, VmaAllocator allocator)
 }
 
 bool
-glyph_atlas::allocate(std::uint32_t w, std::uint32_t h, std::uint16_t& x, std::uint16_t& y)
+glyph_atlas::region::allocate(std::uint32_t  w,
+                              std::uint32_t  h,
+                              std::uint16_t& ox,
+                              std::uint16_t& oy)
 {
-    if (_shelf_x + w > size) // next shelf
+    if (w > size || h > bottom - top) return false;
+    if (x + w > size) // next shelf
     {
-        _shelf_y += _shelf_h;
-        _shelf_x = 0;
-        _shelf_h = 0;
+        y += shelf_h;
+        x       = 0;
+        shelf_h = 0;
     }
-    if (_shelf_y + h > size) return false;
+    if (y + h > bottom) return false;
 
-    x = static_cast<std::uint16_t>(_shelf_x);
-    y = static_cast<std::uint16_t>(_shelf_y);
-    _shelf_x += w;
-    _shelf_h = std::max(_shelf_h, h);
+    ox = static_cast<std::uint16_t>(x);
+    oy = static_cast<std::uint16_t>(y);
+    x += w;
+    shelf_h = std::max(shelf_h, h);
     return true;
 }
 
@@ -123,19 +127,21 @@ glyph_atlas::find(text::face const& face, std::uint32_t glyph, float pixel_size)
     key const k{&face, glyph, static_cast<std::int32_t>(std::lround(pixel_size * 4.0f))};
     if (auto it = _cache.find(k); it != _cache.end()) return &it->second;
 
-    auto  bitmap = face.rasterize(glyph, pixel_size);
+    auto bitmap = face.rasterize(glyph, pixel_size);
+    ++stats.glyphs;
     entry e;
     e.left = bitmap.left;
     e.top  = bitmap.top;
 
     // Blank (e.g. space) or larger than the atlas: cache as "nothing to draw".
     bool const blank = bitmap.width == 0 || bitmap.height == 0;
-    bool const huge =
-        std::uint32_t(bitmap.width) + 1 > size || std::uint32_t(bitmap.height) + 1 > size;
+    bool const huge  = std::uint32_t(bitmap.width) + 1 > size ||
+                       std::uint32_t(bitmap.height) + 1 > _glyph_region.bottom - _glyph_region.top;
     if (blank || huge) return &(_cache[k] = e);
 
     // +1: a texel of padding against linear-filter bleeding
-    if (!allocate(std::uint32_t(bitmap.width) + 1, std::uint32_t(bitmap.height) + 1, e.x, e.y))
+    if (!_glyph_region.allocate(
+            std::uint32_t(bitmap.width) + 1, std::uint32_t(bitmap.height) + 1, e.x, e.y))
         return nullptr;
     e.w = static_cast<std::uint16_t>(bitmap.width);
     e.h = static_cast<std::uint16_t>(bitmap.height);
@@ -144,27 +150,39 @@ glyph_atlas::find(text::face const& face, std::uint32_t glyph, float pixel_size)
     return &(_cache[k] = e);
 }
 
-glyph_atlas::entry const*
-glyph_atlas::find_mask(std::uint64_t key, std::function<text::coverage_mask()> const& make)
+std::vector<glyph_atlas::tile> const*
+glyph_atlas::find_tiles(std::uint64_t key, std::function<text::tiled_mask()> const& make)
 {
     if (auto it = _masks.find(key); it != _masks.end()) return &it->second;
 
-    auto  mask = make();
-    entry e;
-    e.left = mask.left;
-    e.top  = mask.top;
+    constexpr int T    = text::tiled_mask::tile;
+    auto          mask = make();
+    ++stats.masks;
 
-    bool const blank = mask.width <= 0 || mask.height <= 0;
-    bool const huge = std::uint32_t(mask.width) + 1 > size || std::uint32_t(mask.height) + 1 > size;
-    if (blank || huge) return &(_masks[key] = e); // TODO: tile masks larger than the atlas
+    std::vector<tile> tiles;
+    tiles.reserve(mask.edges.size() + mask.solids.size());
+    for (auto const& run : mask.solids)
+        tiles.push_back({run.tx0 * T,
+                         run.ty * T,
+                         std::uint16_t((run.tx1 - run.tx0) * T),
+                         std::uint16_t(T),
+                         0,
+                         0,
+                         true});
 
-    if (!allocate(std::uint32_t(mask.width) + 1, std::uint32_t(mask.height) + 1, e.x, e.y))
-        return nullptr;
-    e.w = static_cast<std::uint16_t>(mask.width);
-    e.h = static_cast<std::uint16_t>(mask.height);
-
-    _pending.push_back({e, std::move(mask.pixels)});
-    return &(_masks[key] = e);
+    for (auto& e : mask.edges)
+    {
+        entry where;
+        // +1: a texel of padding against linear-filter bleeding
+        if (!_path_region.allocate(
+                std::uint32_t(e.w) + 1, std::uint32_t(e.h) + 1, where.x, where.y))
+            return nullptr; // full: the caller resets the path region
+        where.w = std::uint16_t(e.w);
+        where.h = std::uint16_t(e.h);
+        tiles.push_back({e.x, e.y, where.w, where.h, where.x, where.y, false});
+        _pending.push_back({where, std::move(e.pixels), true});
+    }
+    return &(_masks[key] = std::move(tiles));
 }
 
 void
@@ -173,7 +191,16 @@ glyph_atlas::reset()
     _cache.clear();
     _masks.clear();
     _pending.clear();
-    _shelf_x = _shelf_y = _shelf_h = 0;
+    _glyph_region.clear();
+    _path_region.clear();
+}
+
+void
+glyph_atlas::reset_paths()
+{
+    _masks.clear();
+    std::erase_if(_pending, [](pending const& p) { return p.path; });
+    _path_region.clear();
 }
 
 void
@@ -206,6 +233,7 @@ glyph_atlas::record_uploads(VkCommandBuffer      cmd,
             offset += (p.pixels.size() + 3) & ~VkDeviceSize(3);
         }
         staging.flush(allocator);
+        stats.bytes += unsigned(total);
     }
 
     // The previous frame may still sample the atlas: the barrier waits for its

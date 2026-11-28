@@ -5,6 +5,7 @@
 #include <pure/ui.hpp>
 
 #include <cmath>
+#include <cstdio>
 #include <numbers>
 
 namespace
@@ -137,6 +138,81 @@ path_tests()
         box.add_rect({0, 0, 20, 20});
         auto const outline = rasterize_stroke(box, 1.0f, 0, 0, {2.0f, 0, 0, 10.0f});
         PURE_CHECK(outline.width == 22 && at(outline, 10, 10) == 0 && at(outline, 0, 10) == 255);
+    }
+
+    // tiles: exactly the whole mask's pixels, interiors as solid runs
+    {
+        constexpr int T       = text::tiled_mask::tile;
+        auto          same_as = [](text::tiled_mask const& t, text::coverage_mask const& m) {
+            // every pixel of the mask (plus a border) must match the tiles
+            auto tiled_at = [&](int x, int y) -> int {
+                for (auto const& s : t.solids)
+                    if (y >= s.ty * T && y < s.ty * T + T && x >= s.tx0 * T && x < s.tx1 * T)
+                        return 255;
+                for (auto const& e : t.edges)
+                    if (x >= e.x && x < e.x + e.w && y >= e.y && y < e.y + e.h)
+                        return e
+                            .pixels[std::size_t(y - e.y) * std::size_t(e.w) + std::size_t(x - e.x)];
+                return 0;
+            };
+            int bad = 0;
+            for (int y = m.top - 2; y < m.top + m.height + 2; ++y)
+                for (int x = m.left - 2; x < m.left + m.width + 2; ++x)
+                {
+                    int const a = tiled_at(x, y), b = at(m, x, y);
+                    if (a != b && bad++ < 5)
+                        std::fprintf(
+                            stderr, "  mismatch at %d,%d: tiled %d, mask %d\n", x, y, a, b);
+                }
+            if (bad)
+                std::fprintf(stderr,
+                             "  %d mismatches; mask %d,%d %dx%d\n",
+                             bad,
+                             m.left,
+                             m.top,
+                             m.width,
+                             m.height);
+            return bad == 0;
+        };
+
+        path box;
+        box.add_rect({0, 0, 200, 100});
+        auto const tb = text::rasterize_fill_tiled(box, 1.0f, 0, 0, text::fill_rule_t::nonzero, 0);
+        PURE_CHECK(tb.solids.size() == 3); // tile rows 0..2: columns 0..5 full
+        PURE_CHECK(tb.edges.size() == 10); // column 6 (x 192..200) and row 3 (y 96..100)
+        PURE_CHECK(same_as(tb, rasterize_fill(box, 1.0f, 0, 0, text::fill_rule_t::nonzero)));
+
+        path ring; // even-odd ring at a fractional offset and scale
+        ring.add_circle({70, 60}, 55).add_circle({70, 60}, 30);
+        auto const tr =
+            text::rasterize_fill_tiled(ring, 1.5f, 0.25f, 0.75f, text::fill_rule_t::even_odd, 0);
+        PURE_CHECK(
+            same_as(tr, rasterize_fill(ring, 1.5f, 0.25f, 0.75f, text::fill_rule_t::even_odd)));
+
+        path wave;
+        wave.move_to({-40, 10}).cubic_to({0, -60}, {40, 80}, {120, 0});
+        text::stroke_style const st{6.0f, 1, 1, 10.0f};
+        auto const               ts = text::rasterize_stroke_tiled(wave, 2.0f, 0.5f, 0, st, 0);
+        PURE_CHECK(ts.solids.empty() || !ts.edges.empty());
+        PURE_CHECK(same_as(ts, rasterize_stroke(wave, 2.0f, 0.5f, 0, st)));
+
+        // small paths: one whole mask, same pixels
+        auto const whole =
+            text::rasterize_fill_tiled(ring, 1.0f, 0, 0, text::fill_rule_t::even_odd);
+        PURE_CHECK(whole.edges.size() == 1 && whole.solids.empty());
+        PURE_CHECK(same_as(whole, rasterize_fill(ring, 1.0f, 0, 0, text::fill_rule_t::even_odd)));
+
+        // far larger than the atlas (and than a whole-mask buffer would like):
+        // only the outline is stored
+        path huge;
+        huge.add_circle({0, 0}, 4000);
+        auto const  th = text::rasterize_fill_tiled(huge, 1.0f, 0, 0, text::fill_rule_t::nonzero);
+        std::size_t solid_px = 0;
+        for (auto const& s : th.solids)
+            solid_px += std::size_t(s.tx1 - s.tx0) * T * T;
+        double const area = 3.14159265 * 4000.0 * 4000.0;
+        PURE_CHECK(th.edges.size() < 2000);         // ~ perimeter / tile * 1.3
+        PURE_CHECK(double(solid_px) > area * 0.97); // interior: no pixels stored
     }
 
     // canvas: arcs and paths are recorded with their style

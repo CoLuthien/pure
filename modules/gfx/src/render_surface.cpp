@@ -3,6 +3,7 @@
 
 #include "device_impl.hpp"
 #include "draw_list.hpp"
+#include "frame_profile.hpp"
 #include "glyph_atlas.hpp"
 #include "vulkan/buffer.hpp"
 #include "vulkan/pipeline.hpp"
@@ -262,22 +263,34 @@ struct render_surface::impl
                                 d.style.miter_limit};
         mix(params, sizeof(params));
 
-        auto const* e = atlas.find_mask(h, [&] {
-            return d.stroke ? text::rasterize_stroke(d.shape, scale, fx, fy, d.style)
-                            : text::rasterize_fill(d.shape, scale, fx, fy, d.rule);
+        auto const* tiles = atlas.find_tiles(h, [&] {
+            frame_profile::scope timer{prof, prof.raster_us};
+            return d.stroke ? text::rasterize_stroke_tiled(d.shape, scale, fx, fy, d.style)
+                            : text::rasterize_fill_tiled(d.shape, scale, fx, fy, d.rule);
         });
-        if (!e) return false;
-        if (e->w == 0) return true;
+        if (!tiles) return false;
 
+        // Edge tiles sample the atlas like glyphs; solid runs are plain
+        // pixel-aligned rects (the SDF gives exactly full coverage inside).
         float const inv = 1.0f / float(glyph_atlas::size);
-        float const x   = ix + float(e->left);
-        float const y   = iy + float(e->top);
         auto const  c   = premultiplied(cmd.paint);
-        add_instance({{x / scale, y / scale, (x + e->w) / scale, (y + e->h) / scale},
-                      {c[0], c[1], c[2], c[3]},
-                      {0.0f, 0.0f, vulkan::solid_instance::glyph, 0.0f},
-                      {e->x * inv, e->y * inv, (e->x + e->w) * inv, (e->y + e->h) * inv}},
-                     scissor);
+        for (auto const& t : *tiles)
+        {
+            float const x = ix + float(t.x), y = iy + float(t.y);
+            rect const  r{x / scale, y / scale, (x + t.w) / scale, (y + t.h) / scale};
+            if (t.solid)
+                add_instance({{r.left, r.top, r.right, r.bottom},
+                              {c[0], c[1], c[2], c[3]},
+                              {0.0f, 0.0f, vulkan::solid_instance::shape, 0.0f},
+                              {}},
+                             scissor);
+            else
+                add_instance({{r.left, r.top, r.right, r.bottom},
+                              {c[0], c[1], c[2], c[3]},
+                              {0.0f, 0.0f, vulkan::solid_instance::glyph, 0.0f},
+                              {t.ax * inv, t.ay * inv, (t.ax + t.w) * inv, (t.ay + t.h) * inv}},
+                             scissor);
+        }
         return true;
     }
 
@@ -345,8 +358,15 @@ struct render_surface::impl
         {
             // Atlas full: start over with only this frame's glyphs. If even
             // that doesn't fit, the overflowing glyphs are skipped.
-            atlas.reset();
-            build_instances();
+            // Atlas full. Paths that change every frame are the usual cause:
+            // start their region over first, glyphs stay. Then everything.
+            atlas.reset_paths();
+            ++prof.atlas_resets;
+            if (!build_instances())
+            {
+                atlas.reset();
+                build_instances();
+            }
         }
         if (instances.empty()) return;
 
@@ -500,6 +520,7 @@ struct render_surface::impl
     canvas                              cnv;
     std::vector<vulkan::solid_instance> instances; // CPU staging of this frame's instances
     std::vector<batch>                  batches;
+    frame_profile                       prof;
 };
 
 render_surface::render_surface(render_device&              device,
@@ -547,6 +568,7 @@ render_surface::draw_frame(color clear, std::function<void(canvas&)> const& draw
     if (!s.swapchain.valid()) return false;
 
     auto& f = s.frames[s.frame_index];
+    s.prof.begin_frame();
     vkWaitForFences(dev, 1, &f.in_flight, VK_TRUE, UINT64_MAX);
 
     std::uint32_t image_index = 0;
@@ -563,12 +585,22 @@ render_surface::draw_frame(color clear, std::function<void(canvas&)> const& draw
     if (result != VK_SUBOPTIMAL_KHR) vulkan::check(result, "vkAcquireNextImageKHR");
 
     vkResetFences(dev, 1, &f.in_flight);
+    s.prof.mark(frame_profile::wait);
 
     s.list.clear();
     draw(s.cnv);
+    s.prof.mark(frame_profile::draw);
     s.upload(f);
+    s.prof.mark(frame_profile::build);
     s.record(f, image_index, clear);
+    s.prof.mark(frame_profile::record);
     s.submit_and_present(f, image_index);
+    s.prof.mark(frame_profile::submit);
+    s.prof.rasterized_glyphs += s.atlas.stats.glyphs;
+    s.prof.rasterized_paths += s.atlas.stats.masks;
+    s.prof.uploaded_bytes += s.atlas.stats.bytes;
+    s.atlas.stats = {};
+    s.prof.end_frame(s.instances.size(), s.list.commands().size());
 
     s.frame_index = (s.frame_index + 1) % frames_in_flight;
     return true;

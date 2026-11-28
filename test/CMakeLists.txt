@@ -23,3 +23,12 @@ target_include_directories(pure_tests PRIVATE
 set_target_properties(pure_tests PROPERTIES FOLDER "pure/tests")
 
 add_test(NAME pure_tests COMMAND pure_tests)
+
+# Micro benchmarks (not a test; run a Release build by hand).
+add_executable(pure_bench bench.cpp)
+target_link_libraries(pure_bench PRIVATE pure::ui)
+target_include_directories(pure_bench PRIVATE
+   "${PROJECT_SOURCE_DIR}/modules/core/include"
+   "${PROJECT_SOURCE_DIR}/modules/text/include"
+)
+set_target_properties(pure_bench PROPERTIES FOLDER "pure/tests")

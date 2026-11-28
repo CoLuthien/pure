@@ -356,7 +356,7 @@ main(int argc, char* argv[])
         float        v = 0.5f;
         while (!stop.stop_requested())
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(1000. / 60.));
             v = std::clamp(
                 v + std::uniform_real_distribution<float>(-0.08f, 0.08f)(rng), 0.0f, 1.0f);
             app.post([&live, gauge, spark, v] {

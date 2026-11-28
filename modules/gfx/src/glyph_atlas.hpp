@@ -35,14 +35,29 @@ public:
     // nullptr when the atlas is full.
     entry const* find(text::face const& face, std::uint32_t glyph, float pixel_size);
 
-    // A cached coverage mask by key; make rasterizes it on first use.
-    // nullptr when the atlas is full.
-    entry const* find_mask(std::uint64_t key, std::function<text::coverage_mask()> const& make);
-    void         reset();
+    // A path's tiles (see text::tiled_mask), cached by key; make rasterizes
+    // them on first use. Edge tiles live in the atlas, solid runs need no
+    // texels. nullptr when the atlas is full.
+    struct tile
+    {
+        std::int32_t  x, y;   // physical pixels, relative to the path origin
+        std::uint16_t w, h;   // physical pixels
+        std::uint16_t ax, ay; // atlas position (edge tiles)
+        bool          solid;
+    };
+    std::vector<tile> const* find_tiles(std::uint64_t                            key,
+                                        std::function<text::tiled_mask()> const& make);
+    void                     reset();       // everything
+    void                     reset_paths(); // the path region only
 
     // Clears the image on first use and uploads queued glyphs. Must be
     // recorded outside of rendering, before the draws that sample the atlas.
     void record_uploads(VkCommandBuffer cmd, vulkan::host_buffer& staging, VmaAllocator allocator);
+
+    struct counters // since the last read (profiling)
+    {
+        unsigned glyphs = 0, masks = 0, bytes = 0;
+    } stats;
 
     VkDescriptorSetLayout set_layout     = VK_NULL_HANDLE;
     VkDescriptorSet       descriptor_set = VK_NULL_HANDLE;
@@ -73,9 +88,23 @@ private:
     {
         entry                     where;
         std::vector<std::uint8_t> pixels;
+        bool                      path = false; // in the path region
     };
 
-    bool allocate(std::uint32_t w, std::uint32_t h, std::uint16_t& x, std::uint16_t& y);
+    // Shelf packing within rows [top, bottom) of the image.
+    struct region
+    {
+        std::uint32_t top, bottom;
+        std::uint32_t x = 0, y = 0, shelf_h = 0;
+
+        bool allocate(std::uint32_t w, std::uint32_t h, std::uint16_t& ox, std::uint16_t& oy);
+        void clear() { x = 0, y = top, shelf_h = 0; }
+    };
+
+    // Glyphs and paths have separate regions: paths that change every frame
+    // fill theirs quickly, and resetting it must not throw away the glyphs.
+    region _glyph_region{0, size / 2, 0, 0, 0};
+    region _path_region{size / 2, size, 0, size / 2, 0};
 
     VkImage          _image       = VK_NULL_HANDLE;
     VmaAllocation    _allocation  = nullptr;
@@ -84,9 +113,8 @@ private:
     VkDescriptorPool _pool        = VK_NULL_HANDLE;
     bool             _initialized = false; // image cleared and in SHADER_READ_ONLY layout
 
-    std::unordered_map<key, entry, key_hash> _cache;
-    std::unordered_map<std::uint64_t, entry> _masks;
-    std::vector<pending>                     _pending;
-    std::uint32_t                            _shelf_x = 0, _shelf_y = 0, _shelf_h = 0;
+    std::unordered_map<key, entry, key_hash>             _cache;
+    std::unordered_map<std::uint64_t, std::vector<tile>> _masks;
+    std::vector<pending>                                 _pending;
 };
 } // namespace pure::gfx
