@@ -33,7 +33,8 @@ canvas_recorder::command
 canvas_recorder::at(std::size_t i) const
 {
     auto const& c = _list->commands().at(i);
-    command     r{shape::rect, c.bounds, c.paint, c.radius, c.line_width, c.ends, c.clip, 0, false};
+    command     r{
+        shape::rect, c.bounds, c.paint, c.radius, c.line_width, c.ends, c.cap, c.clip, 0, false};
     switch (c.op)
     {
     case draw_op::fill_rect:
@@ -44,10 +45,16 @@ canvas_recorder::at(std::size_t i) const
     case draw_op::line:
         r.kind = shape::line;
         break;
+    case draw_op::arc:
+        r.kind = shape::arc;
+        break;
+    case draw_op::path:
+        r.kind = shape::path;
+        break;
     case draw_op::text:
         r.kind    = shape::text;
         r.is_text = true;
-        for (auto const& run : _list->texts().at(c.text).text.runs())
+        for (auto const& run : _list->texts().at(c.index).text.runs())
             r.glyphs += run.glyphs.size();
         break;
     }

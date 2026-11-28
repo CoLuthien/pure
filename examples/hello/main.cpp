@@ -28,7 +28,7 @@ make_button(pure::color c, char const* text)
                                   pure::align_center_middle(pure::label(text, font, colors::text)));
 
     auto b      = pure::share(pure::button(std::move(body), 8));
-    b->on_click = [text](bool) {
+    b->on_click = [text]() {
         std::printf("%s clicked\n", text);
         std::fflush(stdout);
     };
@@ -47,7 +47,7 @@ make_chip(pure::composite_base& list, int n)
 
     auto chip =
         pure::share(pure::right_margin(6, pure::hsize(40, pure::vsize(32, pure::hold(btn)))));
-    btn->on_click = [&list, self = chip.get()](bool) { list.remove(*self); };
+    btn->on_click = [&list, self = chip.get()]() { list.remove(*self); };
     return chip;
 }
 
@@ -62,10 +62,10 @@ main(int argc, char* argv[])
     int  next  = 1;
 
     auto add      = make_button(colors::green, "추가 (+)");
-    add->on_click = [&](bool) { chips->add(make_chip(*chips, next++)); };
+    add->on_click = [&]() { chips->add(make_chip(*chips, next++)); };
 
     auto remove      = make_button(colors::red, "삭제 (−)");
-    remove->on_click = [&](bool) {
+    remove->on_click = [&]() {
         if (!chips->empty()) chips->remove_at(chips->size() - 1);
     };
 

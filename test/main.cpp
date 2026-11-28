@@ -10,6 +10,7 @@ void post_tests();
 void invalidate_tests();
 void composite_tests();
 void canvas_tests();
+void path_tests();
 
 int
 main()
@@ -22,6 +23,7 @@ main()
     invalidate_tests();
     composite_tests();
     canvas_tests();
+    path_tests();
 
     if (pure::test::failures) std::fprintf(stderr, "%d check(s) failed\n", pure::test::failures);
     return pure::test::failures ? 1 : 0;

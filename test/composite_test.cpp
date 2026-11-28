@@ -78,7 +78,7 @@ composite_tests()
     {
         int  clicks   = 0;
         auto btn      = share(button(box(colors::black)));
-        btn->on_click = [&](bool) { ++clicks; };
+        btn->on_click = [&]() { ++clicks; };
         auto filler   = share(hsize(100, box(colors::white)));
 
         list->add(hsize(100, hold(btn)));
@@ -110,7 +110,7 @@ composite_tests()
         {
             auto btn      = share(button(box(colors::black)));
             weak          = btn;
-            btn->on_click = [&, l = list.get(), self = btn.get()](bool) {
+            btn->on_click = [&, l = list.get(), self = btn.get()]() {
                 l->remove(*self);
                 alive_in_handler = !weak.expired(); // still running: must be alive
             };

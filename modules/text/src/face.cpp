@@ -7,8 +7,6 @@
 
 namespace pure::text
 {
-namespace
-{
 // One FreeType library per process, shared by every face (see face::impl::library):
 // it is freed only after the last face, regardless of static destruction order.
 std::shared_ptr<FT_LibraryRec_>
@@ -24,6 +22,8 @@ ft_library()
     return instance;
 }
 
+namespace
+{
 std::map<std::string, std::shared_ptr<face>>&
 face_cache()
 {

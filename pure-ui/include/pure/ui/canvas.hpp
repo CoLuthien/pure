@@ -3,6 +3,7 @@
 #include <pure/ui/color.hpp>
 #include <pure/ui/export.hpp>
 #include <pure/ui/font.hpp>
+#include <pure/ui/path.hpp>
 #include <pure/ui/rect.hpp>
 #include <pure/ui/text_layout.hpp>
 
@@ -14,6 +15,26 @@ namespace gfx
 {
 class draw_list;
 }
+
+enum class line_cap
+{
+    butt,  // ends at the end point
+    round, // half circle beyond it
+    square // half the width beyond it
+};
+
+enum class line_join
+{
+    miter,
+    round,
+    bevel
+};
+
+enum class fill_rule
+{
+    nonzero,
+    even_odd
+};
 
 // 2D drawing for elements (element::draw gets one in its context). Calls are
 // recorded and later rendered on the GPU in batches, so they are cheap; call
@@ -38,6 +59,10 @@ public:
     void fill_color(color c);
     void stroke_color(color c);
     void line_width(float width);
+    void line_cap(pure::line_cap cap);    // line, stroke_arc, stroke(path); default butt
+    void line_join(pure::line_join join); // stroke(path); default miter
+    void miter_limit(float limit);        // stroke(path); default 10
+    void fill_rule(pure::fill_rule rule); // fill(path); default nonzero
 
     // Shapes. fill_* use the fill color; stroke_* and line use the stroke
     // color and line width (the stroke is centered on the outline).
@@ -52,7 +77,18 @@ public:
     void stroke_ellipse(rect const& bounds);
     void stroke_circle(point center, float radius);
 
-    void line(point from, point to); // round caps
+    void line(point from, point to);
+
+    // Circular arc from `start` to `end` angle, clockwise (radians; 0 points
+    // right, positive is clockwise on screen). A full turn draws a ring.
+    void stroke_arc(point center, float radius, float start, float end);
+
+    // Arbitrary shapes. Anti-aliased, with exact fill rules, joins and caps.
+    // Rasterized on the CPU and cached, so a path that stays the same from
+    // frame to frame is cheap; for plain rects, circles and lines prefer the
+    // functions above (drawn by the GPU directly).
+    void fill(path const& p);
+    void stroke(path const& p);
 
     // Text, drawn with the fill color at p, placed by text_align.
 

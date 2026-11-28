@@ -1,28 +1,31 @@
 #pragma once
 
 #include <pure/text/face.hpp>
+#include <pure/text/raster.hpp>
 
 #include "vulkan/buffer.hpp"
 #include "vulkan/vk.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <unordered_map>
 #include <vector>
 
 namespace pure::gfx
 {
-// Single-channel (R8) texture caching rasterized glyphs, shelf-packed.
+// Single-channel (R8) texture caching rasterized glyphs and path masks,
+// shelf-packed.
 // Glyphs are rasterized at their physical pixel size, so text stays crisp at
 // any DPI scale. When full, the owner resets it and re-resolves the frame.
 class glyph_atlas
 {
 public:
-    static constexpr std::uint32_t size = 1024;
+    static constexpr std::uint32_t size = 2048;
 
     struct entry
     {
         std::uint16_t x = 0, y = 0, w = 0, h = 0; // w == 0: nothing to draw
-        std::int16_t  left = 0, top = 0;          // bitmap offset from pen / baseline
+        std::int32_t  left = 0, top = 0; // bitmap offset from pen / baseline (mask: origin)
     };
 
     void create(VkDevice device, VmaAllocator allocator);
@@ -31,6 +34,10 @@ public:
     // The cached glyph; rasterized and queued for upload on first use.
     // nullptr when the atlas is full.
     entry const* find(text::face const& face, std::uint32_t glyph, float pixel_size);
+
+    // A cached coverage mask by key; make rasterizes it on first use.
+    // nullptr when the atlas is full.
+    entry const* find_mask(std::uint64_t key, std::function<text::coverage_mask()> const& make);
     void         reset();
 
     // Clears the image on first use and uploads queued glyphs. Must be
@@ -78,6 +85,7 @@ private:
     bool             _initialized = false; // image cleared and in SHADER_READ_ONLY layout
 
     std::unordered_map<key, entry, key_hash> _cache;
+    std::unordered_map<std::uint64_t, entry> _masks;
     std::vector<pending>                     _pending;
     std::uint32_t                            _shelf_x = 0, _shelf_y = 0, _shelf_h = 0;
 };

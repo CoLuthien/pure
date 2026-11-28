@@ -140,6 +140,30 @@ canvas::line_width(float w)
     _list.state().line_width = std::max(w, 0.0f);
 }
 
+void
+canvas::line_cap(pure::line_cap cap)
+{
+    _list.state().cap = cap;
+}
+
+void
+canvas::line_join(pure::line_join join)
+{
+    _list.state().join = join;
+}
+
+void
+canvas::miter_limit(float limit)
+{
+    _list.state().miter_limit = std::max(limit, 1.0f);
+}
+
+void
+canvas::fill_rule(pure::fill_rule rule)
+{
+    _list.state().rule = rule;
+}
+
 // ---------------------------------------------------------------------------- shapes
 
 void
@@ -214,7 +238,8 @@ canvas::line(point from, point to)
     if (s.line_width <= 0.0f) return;
     point const a = from + s.offset;
     point const b = to + s.offset;
-    float const h = s.line_width / 2;
+    // square caps reach half the width beyond the end, also diagonally
+    float const h = s.line_width / 2 * (s.cap == pure::line_cap::square ? 1.4143f : 1.0f);
     rect const  box{std::min(a.x, b.x) - h,
                     std::min(a.y, b.y) - h,
                     std::max(a.x, b.x) + h,
@@ -222,7 +247,56 @@ canvas::line(point from, point to)
 
     draw_cmd cmd{draw_op::line, box, s.clip, s.stroke, 0.0f, s.line_width};
     cmd.ends = {a.x, a.y, b.x, b.y};
+    cmd.cap  = static_cast<int>(s.cap);
     _list.add(cmd);
+}
+
+void
+canvas::stroke_arc(point center, float radius, float start, float end)
+{
+    auto const& s = _list.state();
+    if (s.line_width <= 0.0f || radius <= 0.0f) return;
+    point const c = center + s.offset;
+    float const h = s.line_width / 2 * (s.cap == pure::line_cap::square ? 1.4143f : 1.0f);
+    float const r = radius + h;
+    // TODO: tighter bounds for short arcs (only the swept part)
+    draw_cmd cmd{
+        draw_op::arc, {c.x - r, c.y - r, c.x + r, c.y + r}, s.clip, s.stroke, radius, s.line_width};
+    cmd.ends = {c.x, c.y, start, end};
+    cmd.cap  = static_cast<int>(s.cap);
+    _list.add(cmd);
+}
+
+void
+canvas::fill(path const& p)
+{
+    auto const& s = _list.state();
+    if (p.empty()) return;
+    gfx::path_draw d;
+    d.shape  = p;
+    d.offset = s.offset;
+    d.rule   = s.rule == pure::fill_rule::even_odd ? text::fill_rule_t::even_odd
+                                                   : text::fill_rule_t::nonzero;
+    _list.add_path(std::move(d), {draw_op::path, p.bounds().move(s.offset), s.clip, s.fill});
+}
+
+void
+canvas::stroke(path const& p)
+{
+    auto const& s = _list.state();
+    if (p.empty() || s.line_width <= 0.0f) return;
+    gfx::path_draw d;
+    d.shape  = p;
+    d.offset = s.offset;
+    d.stroke = true;
+    d.style  = {s.line_width, static_cast<int>(s.cap), static_cast<int>(s.join), s.miter_limit};
+
+    // approximate bounds (miters can reach further; only used for tests/culling)
+    float const h = s.line_width / 2;
+    rect        b = p.bounds().move(s.offset);
+    b             = {b.left - h, b.top - h, b.right + h, b.bottom + h};
+    draw_cmd cmd{draw_op::path, b, s.clip, s.stroke, 0.0f, s.line_width};
+    _list.add_path(std::move(d), cmd);
 }
 
 // ---------------------------------------------------------------------------- text

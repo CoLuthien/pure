@@ -5,6 +5,7 @@ pure_add_module(text
       src/font_lookup.cpp
       src/shaped_text.cpp
       src/text_layout.cpp
+      src/raster.cpp
    PUBLIC_DEPS
       pure::core
    PRIVATE_DEPS

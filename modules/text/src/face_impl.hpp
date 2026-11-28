@@ -37,6 +37,9 @@ struct face::impl
     float                      line_gap = 0.0f; // font units
 };
 
+// The process' FreeType library (null if FreeType failed to initialize).
+std::shared_ptr<FT_LibraryRec_> ft_library();
+
 // Loads (or returns the cached) face of a font file. nullptr if it can't be read.
 std::shared_ptr<face> load_face(std::string const& path, int index);
 } // namespace pure::text

@@ -125,8 +125,8 @@ glyph_atlas::find(text::face const& face, std::uint32_t glyph, float pixel_size)
 
     auto  bitmap = face.rasterize(glyph, pixel_size);
     entry e;
-    e.left = static_cast<std::int16_t>(bitmap.left);
-    e.top  = static_cast<std::int16_t>(bitmap.top);
+    e.left = bitmap.left;
+    e.top  = bitmap.top;
 
     // Blank (e.g. space) or larger than the atlas: cache as "nothing to draw".
     bool const blank = bitmap.width == 0 || bitmap.height == 0;
@@ -144,10 +144,34 @@ glyph_atlas::find(text::face const& face, std::uint32_t glyph, float pixel_size)
     return &(_cache[k] = e);
 }
 
+glyph_atlas::entry const*
+glyph_atlas::find_mask(std::uint64_t key, std::function<text::coverage_mask()> const& make)
+{
+    if (auto it = _masks.find(key); it != _masks.end()) return &it->second;
+
+    auto  mask = make();
+    entry e;
+    e.left = mask.left;
+    e.top  = mask.top;
+
+    bool const blank = mask.width <= 0 || mask.height <= 0;
+    bool const huge = std::uint32_t(mask.width) + 1 > size || std::uint32_t(mask.height) + 1 > size;
+    if (blank || huge) return &(_masks[key] = e); // TODO: tile masks larger than the atlas
+
+    if (!allocate(std::uint32_t(mask.width) + 1, std::uint32_t(mask.height) + 1, e.x, e.y))
+        return nullptr;
+    e.w = static_cast<std::uint16_t>(mask.width);
+    e.h = static_cast<std::uint16_t>(mask.height);
+
+    _pending.push_back({e, std::move(mask.pixels)});
+    return &(_masks[key] = e);
+}
+
 void
 glyph_atlas::reset()
 {
     _cache.clear();
+    _masks.clear();
     _pending.clear();
     _shelf_x = _shelf_y = _shelf_h = 0;
 }

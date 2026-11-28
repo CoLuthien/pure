@@ -122,7 +122,7 @@ button_tests()
     harness h;
     int     clicks = 0;
     auto    btn    = share(button(box(colors::black)));
-    btn->on_click  = [&](bool) { ++clicks; };
+    btn->on_click  = [&]() { ++clicks; };
 
     // the button sits in the right half; the left half is a passive box
     auto e   = htile(box(colors::white), hold(btn));

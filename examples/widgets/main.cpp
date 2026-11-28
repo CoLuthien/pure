@@ -1,8 +1,9 @@
 // Custom elements written by a user of the library: only <pure/ui.hpp>.
 //
 // An element says how big it wants to be (limits), draws itself with the
-// canvas it gets in its context, may handle input, and calls invalidate()
-// when its state changes outside of an event.
+// canvas it gets in its context, may handle input (pure::control does the
+// hover / press / click bookkeeping), and calls invalidate() when its state
+// changes outside of an event.
 
 #include <pure/ui.hpp>
 
@@ -28,9 +29,12 @@ constexpr auto off        = pure::rgba(90, 90, 100);
 constexpr auto warn       = pure::rgba(230, 90, 80);
 } // namespace colors
 
+constexpr float pi = std::numbers::pi_v<float>;
+
 // ---------------------------------------------------------------------------- toggle switch
 
-class toggle_switch : public pure::element
+// pure::control tracks hover / press and calls clicked() on a real click.
+class toggle_switch : public pure::control
 {
 public:
     std::function<void(bool)> on_change;
@@ -50,7 +54,7 @@ public:
 
         c.fill_color(_value ? colors::on : colors::off);
         c.fill_round_rect(b, r);
-        if (_hover)
+        if (is_hovering())
         {
             c.stroke_color(pure::rgba(255, 255, 255, 60));
             c.line_width(2);
@@ -58,39 +62,23 @@ public:
         }
 
         float const knob_x = _value ? b.right - r : b.left + r;
+        float const knob_r = is_pressed() ? r - 2 : r - 3;
         c.fill_color(pure::rgba(0, 0, 0, 50)); // shadow
-        c.fill_circle({knob_x, b.top + r + 1}, r - 3);
+        c.fill_circle({knob_x, b.top + r + 1}, knob_r);
         c.fill_color(colors::text);
-        c.fill_circle({knob_x, b.top + r}, r - 3);
+        c.fill_circle({knob_x, b.top + r}, knob_r);
     }
 
-    bool wants_control() const override { return true; }
-
-    bool click(pure::context const& ctx, pure::mouse_button btn) override
+protected:
+    void clicked(pure::context const& ctx) override
     {
-        if (!btn.down && ctx.bounds.includes(btn.pos))
-        {
-            _value = !_value;
-            refresh(ctx);
-            if (on_change) on_change(_value);
-        }
-        return true;
-    }
-
-    bool cursor(pure::context const& ctx, pure::point, pure::cursor_tracking status) override
-    {
-        bool const hover = status != pure::cursor_tracking::leaving;
-        if (hover != _hover)
-        {
-            _hover = hover;
-            refresh(ctx);
-        }
-        return true;
+        _value = !_value;
+        refresh(ctx);
+        if (on_change) on_change(_value);
     }
 
 private:
     bool _value = true;
-    bool _hover = false;
 };
 
 // ---------------------------------------------------------------------------- dial gauge
@@ -107,7 +95,7 @@ public:
 
     pure::view_limits limits(pure::basic_context const&) const override
     {
-        return {{96, 96}, {96, 96}};
+        return {{104, 104}, {104, 104}};
     }
 
     void draw(pure::context const& ctx) override
@@ -115,27 +103,36 @@ public:
         auto&       c = ctx.canvas;
         auto const& b = ctx.bounds;
         pure::point center{(b.left + b.right) / 2, (b.top + b.bottom) / 2};
-        float const r = b.width() / 2 - 4;
+        float const r = b.width() / 2 - 12;
+
+        // 270 degrees, from 7:30 to 4:30
+        auto angle = [](float t) { return pi * (0.75f + 1.5f * t); };
+
+        // progress ring: track + value, round caps
+        c.line_cap(pure::line_cap::round);
+        c.line_width(6);
+        c.stroke_color(pure::rgba(255, 255, 255, 25));
+        c.stroke_arc(center, r + 6, angle(0), angle(1));
+        c.stroke_color(_value > 0.8f ? colors::warn : colors::accent);
+        if (_value > 0.005f) c.stroke_arc(center, r + 6, angle(0), angle(_value));
 
         c.fill_color(colors::background);
-        c.fill_circle(center, r);
-        c.stroke_color(colors::dim);
-        c.line_width(2);
-        c.stroke_circle(center, r);
+        c.fill_circle(center, r - 2);
 
-        // ticks over 270 degrees, from 7:30 to 4:30
-        auto angle = [](float t) { return float(std::numbers::pi) * (0.75f + 1.5f * t); };
+        c.line_cap(pure::line_cap::butt);
+        c.stroke_color(colors::dim);
         for (int i = 0; i <= 10; ++i)
         {
             float const a     = angle(i / 10.0f);
             float const inner = i % 5 == 0 ? r - 12 : r - 8;
             c.line_width(i % 5 == 0 ? 2 : 1);
             c.line({center.x + std::cos(a) * inner, center.y + std::sin(a) * inner},
-                   {center.x + std::cos(a) * (r - 3), center.y + std::sin(a) * (r - 3)});
+                   {center.x + std::cos(a) * (r - 4), center.y + std::sin(a) * (r - 4)});
         }
 
         float const a = angle(_value);
-        c.stroke_color(_value > 0.8f ? colors::warn : colors::accent);
+        c.line_cap(pure::line_cap::round);
+        c.stroke_color(colors::text);
         c.line_width(3);
         c.line(center, {center.x + std::cos(a) * (r - 14), center.y + std::sin(a) * (r - 14)});
         c.fill_color(colors::text);
@@ -164,7 +161,7 @@ public:
 
     pure::view_limits limits(pure::basic_context const&) const override
     {
-        return {{200, 60}, {pure::full_extent, 60}};
+        return {{200, 64}, {pure::full_extent, 64}};
     }
 
     void draw(pure::context const& ctx) override
@@ -192,10 +189,22 @@ public:
                 float const x = b.right - 8 - step * float(_values.size() - 1 - i);
                 return pure::point{x, b.bottom - 8 - _values[i] * (b.height() - 16)};
             };
+
+            pure::path line;
+            for (std::size_t i = 0; i < _values.size(); ++i)
+                line.line_to(at(i));
+
+            pure::path area = line; // the same polyline, closed down to the bottom
+            area.line_to({at(_values.size() - 1).x, b.bottom});
+            area.line_to({at(0).x, b.bottom});
+            area.close();
+
+            c.fill_color(pure::rgba(90, 190, 110, 50));
+            c.fill(area);
             c.stroke_color(colors::on);
             c.line_width(2);
-            for (std::size_t i = 1; i < _values.size(); ++i)
-                c.line(at(i - 1), at(i));
+            c.line_join(pure::line_join::round);
+            c.stroke(line);
             c.fill_color(colors::on);
             c.fill_circle(at(_values.size() - 1), 3.5f);
         }
@@ -206,14 +215,39 @@ private:
     std::deque<float> _values;
 };
 
-// ---------------------------------------------------------------------------- shapes row
+// ---------------------------------------------------------------------------- shapes
+
+pure::path
+star(pure::point c, float outer, float inner, int points = 5)
+{
+    pure::path p;
+    for (int i = 0; i < points * 2; ++i)
+    {
+        float const a = -pi / 2 + pi * float(i) / float(points);
+        float const r = i % 2 ? inner : outer;
+        p.line_to({c.x + r * std::cos(a), c.y + r * std::sin(a)});
+    }
+    return p.close();
+}
+
+pure::path
+pentagram(pure::point c, float r) // self-intersecting: fill rules differ in the middle
+{
+    pure::path p;
+    for (int i = 0; i < 5; ++i)
+    {
+        float const a = -pi / 2 + 4 * pi * float(i) / 5;
+        p.line_to({c.x + r * std::cos(a), c.y + r * std::sin(a)});
+    }
+    return p.close();
+}
 
 class shapes : public pure::element
 {
 public:
     pure::view_limits limits(pure::basic_context const&) const override
     {
-        return {{320, 56}, {pure::full_extent, 56}};
+        return {{560, 64}, {pure::full_extent, 64}};
     }
 
     void draw(pure::context const& ctx) override
@@ -222,22 +256,50 @@ public:
         c.save();
         c.translate(ctx.bounds.top_left());
 
+        // star (nonzero), pentagram nonzero vs even-odd
         c.fill_color(colors::accent);
-        c.fill_ellipse({0, 8, 70, 48});
-        c.stroke_color(colors::on);
-        c.line_width(3);
-        c.stroke_ellipse({84, 8, 154, 48});
-        c.stroke_color(colors::warn);
-        c.stroke_round_rect({168, 8, 228, 48}, 10);
-        c.fill_color(colors::text);
-        c.fill_circle({262, 28}, 20);
+        c.fill(star({28, 30}, 26, 11));
+        c.fill_color(colors::on);
+        c.fill(pentagram({90, 32}, 27));
+        c.fill_rule(pure::fill_rule::even_odd);
+        c.fill(pentagram({150, 32}, 27));
+        c.fill_rule(pure::fill_rule::nonzero);
 
-        c.stroke_color(colors::dim);
-        for (int i = 0; i < 4; ++i)
+        // a curvy outline: quadratic + cubic, stroked with round joins
+        pure::path wave;
+        wave.move_to({190, 40})
+            .quad_to({205, 0}, {220, 30})
+            .cubic_to({230, 60}, {245, 0}, {262, 22});
+        c.stroke_color(colors::text);
+        c.line_width(3);
+        c.line_join(pure::line_join::round);
+        c.line_cap(pure::line_cap::round);
+        c.stroke(wave);
+
+        // joins: miter, round, bevel on the same zigzag
+        pure::line_join const joins[] = {
+            pure::line_join::miter, pure::line_join::round, pure::line_join::bevel};
+        c.line_cap(pure::line_cap::butt);
+        c.line_width(7);
+        c.stroke_color(colors::warn);
+        for (int i = 0; i < 3; ++i)
         {
-            c.line_width(1.0f + i * 2);
-            float const x = 300.0f + i * 18;
-            c.line({x, 46}, {x + 12, 10});
+            float const x = 286.0f + i * 48;
+            pure::path  z;
+            z.move_to({x, 48}).line_to({x + 14, 12}).line_to({x + 28, 48});
+            c.line_join(joins[i]);
+            c.stroke(z);
+        }
+
+        // caps on arcs: butt, round, square
+        pure::line_cap const caps[] = {
+            pure::line_cap::butt, pure::line_cap::round, pure::line_cap::square};
+        c.stroke_color(colors::accent);
+        c.line_width(8);
+        for (int i = 0; i < 3; ++i)
+        {
+            c.line_cap(caps[i]);
+            c.stroke_arc({450.0f + i * 44, 32}, 16, -pi * 0.9f, -pi * 0.1f);
         }
         c.restore();
     }
@@ -255,7 +317,7 @@ int
 main(int argc, char* argv[])
 {
     pure::app    app{argc, argv, "widgets"};
-    pure::window win{app, "Custom widgets", {640, 480}};
+    pure::window win{app, "Custom widgets", {680, 500}};
 
     auto toggle = pure::share(toggle_switch{});
     auto state  = pure::share(pure::label("live", {.size = 14}, colors::text));
@@ -271,16 +333,16 @@ main(int argc, char* argv[])
     auto toggle_row = pure::htile(pure::hold(toggle),
                                   pure::left_margin(12, pure::align_middle(pure::hold(state))));
 
-    auto content = pure::vtile(
-        caption("toggle_switch (click it)"),
-        pure::bottom_margin(20, pure::align_left(toggle_row)),
-        caption("dial + sparkline, fed by a worker thread"),
-        pure::bottom_margin(
-            20,
-            pure::htile(pure::hold(gauge),
-                        pure::left_margin(20, pure::align_middle(pure::hold(spark))))),
-        caption("shapes: ellipse, stroked ellipse, stroked round rect, circle, lines 1-7px"),
-        shapes{});
+    auto content =
+        pure::vtile(caption("toggle_switch: a pure::control (click it)"),
+                    pure::bottom_margin(20, pure::align_left(toggle_row)),
+                    caption("dial (stroke_arc) + sparkline (paths), fed by a worker thread"),
+                    pure::bottom_margin(
+                        20,
+                        pure::htile(pure::hold(gauge),
+                                    pure::left_margin(20, pure::align_middle(pure::hold(spark))))),
+                    caption("paths: star, pentagram nonzero / even-odd, curves; joins; arc caps"),
+                    shapes{});
 
     win.content(pure::layer(
         pure::box(colors::background),
@@ -294,7 +356,7 @@ main(int argc, char* argv[])
         float        v = 0.5f;
         while (!stop.stop_requested())
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
             v = std::clamp(
                 v + std::uniform_real_distribution<float>(-0.08f, 0.08f)(rng), 0.0f, 1.0f);
             app.post([&live, gauge, spark, v] {

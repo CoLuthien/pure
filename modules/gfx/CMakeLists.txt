@@ -3,6 +3,7 @@ pure_add_module(gfx
       src/canvas.cpp
       src/canvas_recorder.cpp
       src/glyph_atlas.cpp
+      src/path.cpp
       src/render_device.cpp
       src/render_surface.cpp
       src/vulkan/surface.cpp

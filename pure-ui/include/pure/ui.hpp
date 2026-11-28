@@ -11,12 +11,14 @@
 #include <pure/ui/version.hpp>
 
 #include <pure/ui/canvas.hpp>
+#include <pure/ui/path.hpp>
 #include <pure/ui/text_layout.hpp>
 
 #include <pure/ui/align.hpp>
 #include <pure/ui/box.hpp>
 #include <pure/ui/button.hpp>
 #include <pure/ui/composite.hpp>
+#include <pure/ui/control.hpp>
 #include <pure/ui/element.hpp>
 #include <pure/ui/label.hpp>
 #include <pure/ui/layer.hpp>

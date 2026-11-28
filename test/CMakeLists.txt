@@ -12,6 +12,7 @@ add_executable(pure_tests
    invalidate_test.cpp
    composite_test.cpp
    canvas_test.cpp
+   path_test.cpp
 )
 target_link_libraries(pure_tests PRIVATE pure::ui)
 target_include_directories(pure_tests PRIVATE

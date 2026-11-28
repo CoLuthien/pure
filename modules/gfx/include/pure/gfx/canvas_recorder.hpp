@@ -22,7 +22,9 @@ public:
         rect, // incl. round rects (radius) and strokes (line_width)
         ellipse,
         line,
-        text
+        arc, // ends = {center.x, center.y, start, end}, radius
+        text,
+        path
     };
 
     struct command
@@ -32,7 +34,8 @@ public:
         color       paint;
         float       radius;
         float       line_width; // 0 = fill
-        rect        ends;       // line: {from.x, from.y, to.x, to.y}
+        rect        ends;       // line: {from.x, from.y, to.x, to.y}; arc: see shape
+        int         cap;        // line_cap (line, arc)
         rect        clip;
         std::size_t glyphs; // text: number of glyphs
         bool        is_text;

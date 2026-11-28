@@ -200,15 +200,85 @@ struct render_surface::impl
     void add_shape(draw_cmd const& cmd, VkRect2D const& scissor)
     {
         using vulkan::solid_instance;
-        float const kind = cmd.op == draw_op::line      ? solid_instance::line
-                           : cmd.op == draw_op::ellipse ? solid_instance::ellipse
-                                                        : solid_instance::shape;
-        auto const  c    = premultiplied(cmd.paint);
+        float kind = solid_instance::shape;
+        rect  ends = cmd.ends;
+        switch (cmd.op)
+        {
+        case draw_op::line:
+            kind = solid_instance::line;
+            break;
+        case draw_op::ellipse:
+            kind = solid_instance::ellipse;
+            break;
+        case draw_op::arc: {
+            // ends = {cx, cy, start, end} -> {cx, cy, middle angle, half sweep}
+            constexpr float two_pi = 6.28318530718f;
+            float const     start  = ends.right;
+            float           sweep  = ends.bottom - start;
+            while (sweep < 0)
+                sweep += two_pi;
+            sweep = std::min(sweep, two_pi);
+            kind  = solid_instance::arc;
+            ends  = {ends.left, ends.top, start + sweep / 2, sweep / 2};
+            break;
+        }
+        default:
+            break;
+        }
+        auto const c = premultiplied(cmd.paint);
         add_instance({{cmd.bounds.left, cmd.bounds.top, cmd.bounds.right, cmd.bounds.bottom},
                       {c[0], c[1], c[2], c[3]},
-                      {cmd.radius, cmd.line_width, kind, 0.0f},
-                      {cmd.ends.left, cmd.ends.top, cmd.ends.right, cmd.ends.bottom}},
+                      {cmd.radius, cmd.line_width, kind, float(cmd.cap)},
+                      {ends.left, ends.top, ends.right, ends.bottom}},
                      scissor);
+    }
+
+    // A path is rasterized into a coverage mask (cached in the atlas) and
+    // drawn like a glyph. Returns false if the atlas is full.
+    bool add_path(draw_cmd const& cmd, path_draw const& d, VkRect2D const& scissor)
+    {
+        // integer pixel position + sub-pixel part in 1/4 px (part of the key)
+        float const px = d.offset.x * scale, py = d.offset.y * scale;
+        float       ix = std::floor(px), iy = std::floor(py);
+        float const fx = std::round((px - ix) * 4.0f) / 4.0f;
+        float const fy = std::round((py - iy) * 4.0f) / 4.0f;
+
+        std::uint64_t h   = 1469598103934665603ull; // FNV-1a
+        auto          mix = [&h](void const* data, std::size_t n) {
+            auto const* b = static_cast<unsigned char const*>(data);
+            for (std::size_t i = 0; i < n; ++i)
+                h = (h ^ b[i]) * 1099511628211ull;
+        };
+        mix(d.shape.verbs().data(), d.shape.verbs().size() * sizeof(path::verb));
+        mix(d.shape.points().data(), d.shape.points().size() * sizeof(point));
+        float const params[] = {scale,
+                                fx,
+                                fy,
+                                d.stroke ? 1.0f : 0.0f,
+                                float(d.rule),
+                                d.style.width,
+                                float(d.style.cap),
+                                float(d.style.join),
+                                d.style.miter_limit};
+        mix(params, sizeof(params));
+
+        auto const* e = atlas.find_mask(h, [&] {
+            return d.stroke ? text::rasterize_stroke(d.shape, scale, fx, fy, d.style)
+                            : text::rasterize_fill(d.shape, scale, fx, fy, d.rule);
+        });
+        if (!e) return false;
+        if (e->w == 0) return true;
+
+        float const inv = 1.0f / float(glyph_atlas::size);
+        float const x   = ix + float(e->left);
+        float const y   = iy + float(e->top);
+        auto const  c   = premultiplied(cmd.paint);
+        add_instance({{x / scale, y / scale, (x + e->w) / scale, (y + e->h) / scale},
+                      {c[0], c[1], c[2], c[3]},
+                      {0.0f, 0.0f, vulkan::solid_instance::glyph, 0.0f},
+                      {e->x * inv, e->y * inv, (e->x + e->w) * inv, (e->y + e->h) * inv}},
+                     scissor);
+        return true;
     }
 
     // Returns false if a glyph didn't fit in the atlas (it is skipped).
@@ -260,7 +330,9 @@ struct render_surface::impl
         {
             VkRect2D const scissor = to_scissor(cmd.clip, scale, ext);
             if (cmd.op == draw_op::text)
-                complete &= add_text(cmd, list.texts()[cmd.text], scissor);
+                complete &= add_text(cmd, list.texts()[cmd.index], scissor);
+            else if (cmd.op == draw_op::path)
+                complete &= add_path(cmd, list.paths()[cmd.index], scissor);
             else
                 add_shape(cmd, scissor);
         }
