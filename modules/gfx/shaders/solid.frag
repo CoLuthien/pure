@@ -1,6 +1,7 @@
 #version 450
 
 layout(set = 0, binding = 0) uniform sampler2D atlas;   // glyph / path coverage (R8)
+layout(set = 1, binding = 0) uniform sampler2D image;   // kind 5: premultiplied RGBA
 
 layout(location = 0)      in vec4  v_color;
 layout(location = 1)      in vec2  v_pos;
@@ -75,6 +76,19 @@ void main()
    if (kind == 1)   // glyph or path mask
    {
       out_color = v_color * texture(atlas, v_uv).r;
+      return;
+   }
+
+   if (kind == 5)   // image: tinted by v_color (white * opacity, or the fill color)
+   {
+      vec4 c = texture(image, v_uv) * v_color;
+      if (v_params.x > 0.0)   // rounded corners
+      {
+         vec2 center = (v_rect.xy + v_rect.zw) * 0.5;
+         vec2 half_size = (v_rect.zw - v_rect.xy) * 0.5;
+         c *= clamp(0.5 - sd_round_rect(v_pos - center, half_size, v_params.x), 0.0, 1.0);
+      }
+      out_color = c;
       return;
    }
 

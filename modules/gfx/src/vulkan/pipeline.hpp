@@ -24,6 +24,7 @@ struct solid_instance
     static constexpr float line    = 2.0f; // capsule from uv.xy to uv.zw
     static constexpr float ellipse = 3.0f; // fill or stroke
     static constexpr float arc     = 4.0f; // uv = center.xy, middle angle, half sweep
+    static constexpr float image   = 5.0f; // set 1 texture, uv = source rect; radius = corners
 };
 
 // Push constant block of solid.vert.
@@ -37,7 +38,10 @@ struct solid_push_constants
 // glyphs sampled from the atlas (set 0, binding 0), so text never breaks a batch.
 struct solid_pipeline
 {
-    void create(VkDevice device, VkFormat color_format, VkDescriptorSetLayout atlas_layout);
+    void create(VkDevice              device,
+                VkFormat              color_format,
+                VkDescriptorSetLayout atlas_layout,
+                VkDescriptorSetLayout image_layout);
     void destroy(VkDevice device);
 
     VkFormat         format   = VK_FORMAT_UNDEFINED;

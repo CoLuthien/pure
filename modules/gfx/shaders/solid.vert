@@ -5,7 +5,7 @@
 // Instances are in logical units; everything from here on (SDF, AA) is in
 // physical pixels, so edges stay 1px-smooth at any DPI scale.
 //
-// kind: 0 (round) rect, 1 glyph / mask, 2 line, 3 ellipse, 4 arc
+// kind: 0 (round) rect, 1 glyph / mask, 2 line, 3 ellipse, 4 arc, 5 image
 
 layout(push_constant) uniform push_constants
 {
@@ -33,7 +33,8 @@ void main()
 
    // Shapes: grow the quad by 1px so anti-aliased edges are rasterized.
    // Glyphs: the quad is the pixel-aligned bitmap itself.
-   float grow = kind == 1 ? 0.0 : 1.0;
+   // Images: the quad is the destination rect (uv maps onto it exactly).
+   float grow = (kind == 1 || kind == 5) ? 0.0 : 1.0;
    vec2 pos = mix(rect.xy - grow, rect.zw + grow, corner);
 
    v_color = in_color;

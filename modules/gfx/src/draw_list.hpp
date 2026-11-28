@@ -8,6 +8,10 @@
 #include <pure/text/shaped_text.hpp>
 #include <pure/text/text_layout_impl.hpp>
 
+#include "image_impl.hpp"
+
+#include <memory>
+
 #include <cstdint>
 #include <vector>
 
@@ -37,7 +41,8 @@ enum class draw_op
     line,      // from/to in `ends`, width in line_width, cap
     arc,       // ends = {center.x, center.y, start, end}, radius, line_width, cap
     text,
-    path // fill or stroke: draw_list::paths()[index]
+    path, // fill or stroke: draw_list::paths()[index]
+    image // draw_list::images()[index]; bounds = destination, radius = corners
 };
 
 struct draw_cmd
@@ -68,6 +73,13 @@ struct path_draw
     text::stroke_style style;
 };
 
+struct image_draw
+{
+    std::shared_ptr<image::impl const> img;
+    rect                               src; // pixels
+    image_filter                       filter = image_filter::linear;
+};
+
 // Recorded by canvas, consumed by render_surface (-> instanced quads).
 class draw_list
 {
@@ -77,6 +89,7 @@ public:
         _cmds.clear();
         _texts.clear();
         _paths.clear();
+        _images.clear();
         _stack.assign(1, draw_state{});
     }
 
@@ -105,14 +118,24 @@ public:
         _cmds.push_back(cmd);
     }
 
-    std::vector<draw_cmd> const&  commands() const { return _cmds; }
-    std::vector<text_draw> const& texts() const { return _texts; }
-    std::vector<path_draw> const& paths() const { return _paths; }
+    void add_image(image_draw d, draw_cmd cmd)
+    {
+        cmd.op    = draw_op::image;
+        cmd.index = static_cast<std::uint32_t>(_images.size());
+        _images.push_back(std::move(d));
+        _cmds.push_back(cmd);
+    }
+
+    std::vector<draw_cmd> const&   commands() const { return _cmds; }
+    std::vector<image_draw> const& images() const { return _images; }
+    std::vector<text_draw> const&  texts() const { return _texts; }
+    std::vector<path_draw> const&  paths() const { return _paths; }
 
 private:
     std::vector<draw_cmd>   _cmds;
     std::vector<text_draw>  _texts;
     std::vector<path_draw>  _paths;
+    std::vector<image_draw> _images;
     std::vector<draw_state> _stack = std::vector<draw_state>(1);
 };
 } // namespace pure::gfx

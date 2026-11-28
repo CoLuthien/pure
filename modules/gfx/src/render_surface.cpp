@@ -5,6 +5,7 @@
 #include "draw_list.hpp"
 #include "frame_profile.hpp"
 #include "glyph_atlas.hpp"
+#include "image_cache.hpp"
 #include "vulkan/buffer.hpp"
 #include "vulkan/pipeline.hpp"
 #include "vulkan/surface.hpp"
@@ -27,15 +28,17 @@ struct frame_data
     VkCommandBuffer     cmd             = VK_NULL_HANDLE;
     VkSemaphore         image_available = VK_NULL_HANDLE;
     VkFence             in_flight       = VK_NULL_HANDLE;
-    vulkan::host_buffer instances; // vertex buffer of solid_instance
-    vulkan::host_buffer staging;   // glyph atlas uploads
+    vulkan::host_buffer instances;     // vertex buffer of solid_instance
+    vulkan::host_buffer staging;       // glyph atlas uploads
+    vulkan::host_buffer image_staging; // image uploads
 };
 
 struct batch
 {
-    VkRect2D      scissor;
-    std::uint32_t first = 0;
-    std::uint32_t count = 0;
+    VkRect2D        scissor;
+    std::uint32_t   first = 0;
+    std::uint32_t   count = 0;
+    VkDescriptorSet image = VK_NULL_HANDLE; // set 1; null: none drawn in this batch
 };
 
 // `clip` is in logical units; the scissor is in physical pixels.
@@ -83,6 +86,7 @@ struct render_surface::impl
 
             create_frames();
             atlas.create(device.device, device.allocator);
+            images.create(device.device, device.allocator);
             rebuild();
         }
         catch (...)
@@ -152,7 +156,7 @@ struct render_surface::impl
         if (pipeline.format != swapchain.format())
         {
             pipeline.destroy(device.device);
-            pipeline.create(device.device, swapchain.format(), atlas.set_layout);
+            pipeline.create(device.device, swapchain.format(), atlas.set_layout, images.set_layout);
         }
     }
 
@@ -172,6 +176,7 @@ struct render_surface::impl
         {
             f.instances.destroy(device.allocator);
             f.staging.destroy(device.allocator);
+            f.image_staging.destroy(device.allocator);
             if (f.image_available) vkDestroySemaphore(device.device, f.image_available, nullptr);
             if (f.in_flight) vkDestroyFence(device.device, f.in_flight, nullptr);
             f = {};
@@ -182,6 +187,7 @@ struct render_surface::impl
 
         pipeline.destroy(device.device);
         atlas.destroy(device.device, device.allocator);
+        images.destroy(device.device, device.allocator);
         swapchain.destroy(device.device);
         if (surface) vkDestroySurfaceKHR(device.instance, surface, nullptr);
         surface = VK_NULL_HANDLE;
@@ -189,13 +195,33 @@ struct render_surface::impl
 
     // ------------------------------------------------------------------ frame
 
-    void add_instance(vulkan::solid_instance const& inst, VkRect2D const& scissor)
+    // A batch breaks on a new scissor or a different image; instances that
+    // sample no image (shapes, text) join any batch.
+    void add_instance(vulkan::solid_instance const& inst,
+                      VkRect2D const&               scissor,
+                      VkDescriptorSet               image = VK_NULL_HANDLE)
     {
         auto const index = static_cast<std::uint32_t>(instances.size());
         instances.push_back(inst);
-        if (batches.empty() || !(batches.back().scissor == scissor))
-            batches.push_back({scissor, index, 0});
+        bool const fits = !batches.empty() && batches.back().scissor == scissor &&
+                          (!image || !batches.back().image || batches.back().image == image);
+        if (!fits) batches.push_back({scissor, index, 0, VK_NULL_HANDLE});
+        if (image) batches.back().image = image;
         ++batches.back().count;
+    }
+
+    void add_image(draw_cmd const& cmd, image_draw const& d, VkRect2D const& scissor)
+    {
+        auto const&     img = *d.img;
+        VkDescriptorSet set = images.get(d.img, d.filter);
+        float const     iw = 1.0f / float(img.width), ih = 1.0f / float(img.height);
+        auto const      c = premultiplied(cmd.paint);
+        add_instance({{cmd.bounds.left, cmd.bounds.top, cmd.bounds.right, cmd.bounds.bottom},
+                      {c[0], c[1], c[2], c[3]},
+                      {cmd.radius, 0.0f, vulkan::solid_instance::image, 0.0f},
+                      {d.src.left * iw, d.src.top * ih, d.src.right * iw, d.src.bottom * ih}},
+                     scissor,
+                     set);
     }
 
     void add_shape(draw_cmd const& cmd, VkRect2D const& scissor)
@@ -346,6 +372,8 @@ struct render_surface::impl
                 complete &= add_text(cmd, list.texts()[cmd.index], scissor);
             else if (cmd.op == draw_op::path)
                 complete &= add_path(cmd, list.paths()[cmd.index], scissor);
+            else if (cmd.op == draw_op::image)
+                add_image(cmd, list.images()[cmd.index], scissor);
             else
                 add_shape(cmd, scissor);
         }
@@ -389,6 +417,7 @@ struct render_surface::impl
         vulkan::check(vkBeginCommandBuffer(cmd, &begin), "vkBeginCommandBuffer");
 
         atlas.record_uploads(cmd, f.staging, device.allocator); // outside rendering
+        images.record_uploads(cmd, f.image_staging, device.allocator);
 
         vulkan::image_barrier(cmd,
                               image,
@@ -438,9 +467,23 @@ struct render_surface::impl
             VkDeviceSize offset = 0;
             vkCmdBindVertexBuffers(cmd, 0, 1, &f.instances.buffer, &offset);
 
+            VkDescriptorSet bound = VK_NULL_HANDLE;
             for (auto const& b : batches)
             {
                 if (b.scissor.extent.width == 0 || b.scissor.extent.height == 0) continue;
+                VkDescriptorSet const set = b.image ? b.image : (bound ? bound : images.empty_set);
+                if (set != bound)
+                {
+                    vkCmdBindDescriptorSets(cmd,
+                                            VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                            pipeline.layout,
+                                            1,
+                                            1,
+                                            &set,
+                                            0,
+                                            nullptr);
+                    bound = set;
+                }
                 vkCmdSetScissor(cmd, 0, 1, &b.scissor);
                 vkCmdDraw(cmd, 4, b.count, 0, b.first);
             }
@@ -510,6 +553,8 @@ struct render_surface::impl
     vulkan::swapchain                        swapchain;
     vulkan::solid_pipeline                   pipeline;
     glyph_atlas                              atlas;
+    image_cache                              images;
+    std::uint64_t                            frame_number = 0;
     std::vector<VkSemaphore>                 render_finished; // one per swapchain image
     VkCommandPool                            pool = VK_NULL_HANDLE;
     std::array<frame_data, frames_in_flight> frames{};
@@ -585,6 +630,7 @@ render_surface::draw_frame(color clear, std::function<void(canvas&)> const& draw
     if (result != VK_SUBOPTIMAL_KHR) vulkan::check(result, "vkAcquireNextImageKHR");
 
     vkResetFences(dev, 1, &f.in_flight);
+    s.images.collect(++s.frame_number, frames_in_flight);
     s.prof.mark(frame_profile::wait);
 
     s.list.clear();
@@ -598,8 +644,9 @@ render_surface::draw_frame(color clear, std::function<void(canvas&)> const& draw
     s.prof.mark(frame_profile::submit);
     s.prof.rasterized_glyphs += s.atlas.stats.glyphs;
     s.prof.rasterized_paths += s.atlas.stats.masks;
-    s.prof.uploaded_bytes += s.atlas.stats.bytes;
-    s.atlas.stats = {};
+    s.prof.uploaded_bytes += s.atlas.stats.bytes + s.images.stats.bytes;
+    s.atlas.stats  = {};
+    s.images.stats = {};
     s.prof.end_frame(s.instances.size(), s.list.commands().size());
 
     s.frame_index = (s.frame_index + 1) % frames_in_flight;

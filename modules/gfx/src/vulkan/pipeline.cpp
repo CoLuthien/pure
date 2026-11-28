@@ -28,9 +28,13 @@ create_shader_module(VkDevice device, std::uint32_t const* code, std::size_t siz
 }
 
 void
-solid_pipeline::create(VkDevice device, VkFormat color_format, VkDescriptorSetLayout atlas_layout)
+solid_pipeline::create(VkDevice              device,
+                       VkFormat              color_format,
+                       VkDescriptorSetLayout atlas_layout,
+                       VkDescriptorSetLayout image_layout)
 {
-    format = color_format;
+    VkDescriptorSetLayout const set_layouts[2] = {atlas_layout, image_layout};
+    format                                     = color_format;
 
     // --- layout: push constant = viewport size --------------------------------
     VkPushConstantRange push{};
@@ -39,8 +43,8 @@ solid_pipeline::create(VkDevice device, VkFormat color_format, VkDescriptorSetLa
 
     VkPipelineLayoutCreateInfo layout_info{};
     layout_info.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    layout_info.setLayoutCount         = 1;
-    layout_info.pSetLayouts            = &atlas_layout;
+    layout_info.setLayoutCount         = 2;
+    layout_info.pSetLayouts            = set_layouts;
     layout_info.pushConstantRangeCount = 1;
     layout_info.pPushConstantRanges    = &push;
     check(vkCreatePipelineLayout(device, &layout_info, nullptr, &layout), "vkCreatePipelineLayout");

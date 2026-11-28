@@ -24,7 +24,8 @@ public:
         line,
         arc, // ends = {center.x, center.y, start, end}, radius
         text,
-        path
+        path,
+        image
     };
 
     struct command
@@ -39,6 +40,7 @@ public:
         rect        clip;
         std::size_t glyphs; // text: number of glyphs
         bool        is_text;
+        rect        src; // image: source rect, pixels
     };
 
     canvas_recorder();

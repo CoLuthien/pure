@@ -337,4 +337,29 @@ canvas::measure_text(std::string_view utf8) const
 {
     return shape_cached(_list.state().font, utf8).metrics();
 }
+
+// ---------------------------------------------------------------------------- images
+
+void
+canvas::draw_image(image const& img, rect const& dst, image_paint const& paint)
+{
+    draw_image(img, {0, 0, float(img.width()), float(img.height())}, dst, paint);
+}
+
+void
+canvas::draw_image(image const& img, rect const& src, rect const& dst, image_paint const& paint)
+{
+    if (!img || img.width() == 0 || img.height() == 0 || paint.opacity <= 0.0f) return;
+    if (dst.width() <= 0 || dst.height() <= 0 || src.width() <= 0 || src.height() <= 0) return;
+    auto const& s = _list.state();
+    // premultiplied by the shader: white * opacity, or the fill color for tinted images
+    color paint_color = img.tinted() ? s.fill : color{1, 1, 1, 1};
+    paint_color.alpha *= paint.opacity;
+    _list.add_image({img.get_impl(), src, paint.filter},
+                    {draw_op::image,
+                     dst.move(s.offset),
+                     s.clip,
+                     paint_color,
+                     std::max(paint.corner_radius, 0.0f)});
+}
 } // namespace pure

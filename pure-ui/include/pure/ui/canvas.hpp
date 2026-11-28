@@ -3,6 +3,7 @@
 #include <pure/ui/color.hpp>
 #include <pure/ui/export.hpp>
 #include <pure/ui/font.hpp>
+#include <pure/ui/image.hpp>
 #include <pure/ui/path.hpp>
 #include <pure/ui/rect.hpp>
 #include <pure/ui/text_layout.hpp>
@@ -34,6 +35,19 @@ enum class fill_rule
 {
     nonzero,
     even_odd
+};
+
+enum class image_filter
+{
+    linear, // smooth when scaled
+    nearest // hard texel edges (e.g. a zoomed-in spectrogram showing its bins)
+};
+
+struct image_paint
+{
+    float        opacity       = 1.0f;
+    float        corner_radius = 0.0f; // rounded corners, anti-aliased
+    image_filter filter        = image_filter::linear;
 };
 
 // 2D drawing for elements (element::draw gets one in its context). Calls are
@@ -113,6 +127,15 @@ public:
     void         fill_text(std::string_view utf8, point p);   // with the current font
     void         fill_text(text_layout const& text, point p); // with the layout's font
     text_metrics measure_text(std::string_view utf8) const;   // with the current font
+
+    // Images, scaled to dst. src selects a part of the image, in pixels (e.g.
+    // the two halves of a ring buffer). Tinted (alpha8) images take the fill color.
+    // TODO: mipmaps (strong downscaling aliases)
+    void draw_image(image const& img, rect const& dst, image_paint const& paint = {});
+    void draw_image(image const&       img,
+                    rect const&        src,
+                    rect const&        dst,
+                    image_paint const& paint = {});
 
 private:
     gfx::draw_list& _list;
