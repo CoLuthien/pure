@@ -1,0 +1,13 @@
+pure_add_module(element
+   SOURCES
+      src/element.cpp
+      src/proxy.cpp
+      src/composite.cpp
+      src/tile.cpp
+      src/layer.cpp
+      src/button.cpp
+      src/box.cpp
+   PUBLIC_DEPS
+      pure::core
+      pure::gfx
+)

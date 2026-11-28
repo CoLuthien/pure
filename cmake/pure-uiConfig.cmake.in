@@ -1,0 +1,9 @@
+@PACKAGE_INIT@
+
+# pure-ui is a self-contained shared library: internal static modules are
+# linked into it, and its public headers don't expose Vulkan or OS headers,
+# so consumers need no extra find_dependency() calls.
+
+include("${CMAKE_CURRENT_LIST_DIR}/pure-uiTargets.cmake")
+
+check_required_components(pure-ui)

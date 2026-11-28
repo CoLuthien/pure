@@ -1,0 +1,7 @@
+function(pure_add_example name)
+   add_executable(${name} ${ARGN})
+   target_link_libraries(${name} PRIVATE pure::ui)
+   set_target_properties(${name} PROPERTIES FOLDER "pure/examples")
+endfunction()
+
+pure_add_example(hello hello/main.cpp)

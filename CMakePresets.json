@@ -1,0 +1,75 @@
+{
+   "version": 5,
+   "cmakeMinimumRequired": { "major": 3, "minor": 24, "patch": 0 },
+   "configurePresets": [
+      {
+         "name": "base",
+         "hidden": true,
+         "generator": "Ninja",
+         "binaryDir": "${sourceDir}/build/${presetName}",
+         "installDir": "${sourceDir}/build/install/${presetName}",
+         "cacheVariables": {
+            "CMAKE_C_COMPILER": "clang",
+            "CMAKE_CXX_COMPILER": "clang++",
+            "CMAKE_LINKER_TYPE": "LLD"
+         }
+      },
+      {
+         "name": "windows-base",
+         "hidden": true,
+         "inherits": "base",
+         "description": "llvm-mingw (clang + lld + libc++, x86_64-w64-mingw32)",
+         "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+      },
+      {
+         "name": "windows-debug",
+         "displayName": "Windows / clang / Debug",
+         "inherits": "windows-base",
+         "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      },
+      {
+         "name": "windows-release",
+         "displayName": "Windows / clang / Release",
+         "inherits": "windows-base",
+         "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      },
+      {
+         "name": "linux-base",
+         "hidden": true,
+         "inherits": "base",
+         "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
+      },
+      {
+         "name": "linux-debug",
+         "displayName": "Linux / X11 / clang / Debug",
+         "inherits": "linux-base",
+         "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      },
+      {
+         "name": "linux-release",
+         "displayName": "Linux / X11 / clang / Release",
+         "inherits": "linux-base",
+         "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      },
+      {
+         "name": "linux-wayland-debug",
+         "displayName": "Linux / Wayland / clang / Debug",
+         "inherits": "linux-base",
+         "cacheVariables": {
+            "CMAKE_BUILD_TYPE": "Debug",
+            "PURE_LINUX_BACKEND": "wayland"
+         }
+      }
+   ],
+   "buildPresets": [
+      { "name": "windows-debug",       "configurePreset": "windows-debug" },
+      { "name": "windows-release",     "configurePreset": "windows-release" },
+      { "name": "linux-debug",         "configurePreset": "linux-debug" },
+      { "name": "linux-release",       "configurePreset": "linux-release" },
+      { "name": "linux-wayland-debug", "configurePreset": "linux-wayland-debug" }
+   ],
+   "testPresets": [
+      { "name": "windows-debug", "configurePreset": "windows-debug", "output": { "outputOnFailure": true } },
+      { "name": "linux-debug",   "configurePreset": "linux-debug",   "output": { "outputOnFailure": true } }
+   ]
+}

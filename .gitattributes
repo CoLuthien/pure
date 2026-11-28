@@ -1,0 +1,5 @@
+# Keep LF everywhere (Windows and Linux checkouts alike)
+* text=auto eol=lf
+
+*.png binary
+*.spv binary

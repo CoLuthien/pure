@@ -1,0 +1,89 @@
+#pragma once
+
+#include <pure/core/export.hpp>
+#include <pure/core/input.hpp>
+#include <pure/element/context.hpp>
+#include <pure/element/view.hpp>
+
+#include <memory>
+#include <type_traits>
+
+namespace pure
+{
+enum class cursor_tracking
+{
+    entering,
+    hovering,
+    leaving
+};
+
+// Base class of all UI elements (same role and protocol as elements').
+//
+// Elements are lightweight and hold no coordinates: a parent computes each
+// child's bounds and passes them in a context. All units are logical.
+class PURE_API element
+{
+public:
+    element()          = default;
+    virtual ~element() = default;
+
+    // Display
+
+    virtual view_limits  limits(basic_context const& ctx) const;
+    virtual view_stretch stretch() const;
+    virtual element* hit_test(context const& ctx, point p, bool leaf = false, bool control = false);
+    virtual void     draw(context const& ctx);
+    virtual void     layout(context const& ctx);
+    void             refresh(context const& ctx); // ask the view to redraw ctx.bounds
+
+    // Control
+
+    virtual bool wants_control() const;
+    virtual bool click(context const& ctx, mouse_button btn);
+    virtual void drag(context const& ctx, mouse_button btn);
+    virtual bool key(context const& ctx, key_info k);
+    virtual bool text(context const& ctx, text_info info);
+    virtual bool cursor(context const& ctx, point p, cursor_tracking status);
+    virtual bool scroll(context const& ctx, point dir, point p);
+    virtual bool wants_focus() const;
+};
+
+using element_ptr       = std::shared_ptr<element>;
+using element_const_ptr = std::shared_ptr<element const>;
+
+namespace concepts
+{
+template <typename T>
+concept Element = std::is_base_of_v<element, std::remove_cvref_t<T>>;
+
+template <typename T>
+concept ElementPtr = requires(T p) {
+    { *p } -> std::convertible_to<element&>;
+};
+} // namespace concepts
+
+// Value -> shared element (keeps the concrete type, e.g. to set on_click).
+template <concepts::Element E>
+inline auto
+share(E&& e)
+{
+    return std::make_shared<std::remove_cvref_t<E>>(std::forward<E>(e));
+}
+
+namespace detail
+{
+template <concepts::Element E>
+inline element_ptr
+to_element_ptr(E&& e)
+{
+    return share(std::forward<E>(e));
+}
+
+template <concepts::ElementPtr P>
+inline element_ptr
+to_element_ptr(P&& p)
+{
+    return element_ptr(std::forward<P>(p));
+}
+} // namespace detail
+} // namespace pure

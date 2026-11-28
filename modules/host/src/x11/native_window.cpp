@@ -1,0 +1,101 @@
+#include <pure/host/native_window.hpp>
+
+#include <xcb/xcb.h>
+
+namespace pure::host
+{
+namespace
+{
+// One connection per process, shared by all windows.
+struct connection_deleter
+{
+    void operator()(xcb_connection_t* c) const { xcb_disconnect(c); }
+};
+
+xcb_connection_t*
+connection()
+{
+    static std::unique_ptr<xcb_connection_t, connection_deleter> conn{
+        xcb_connect(nullptr, nullptr)};
+    return conn.get();
+}
+
+bool running = false;
+} // namespace
+
+struct native_window::impl
+{
+    impl(window_listener& l, extent s) : listener{l}, size{s} {}
+
+    ~impl()
+    {
+        if (window) xcb_destroy_window(connection(), window);
+    }
+
+    impl(impl const&)            = delete;
+    impl& operator=(impl const&) = delete;
+
+    window_listener& listener;
+    extent           size;
+    xcb_window_t     window = 0;
+};
+
+native_window::native_window(window_options const& options, window_listener& listener)
+    : _impl{std::make_unique<impl>(listener, options.size)}
+{
+    // TODO: xcb_create_window, WM_PROTOCOLS / WM_DELETE_WINDOW, _NET_WM_NAME,
+    //       register in a window-id -> impl map for event dispatch
+}
+
+native_window::~native_window() = default;
+
+native_window_handle
+native_window::handle() const
+{
+    return {native_platform::xcb, connection(), _impl->window};
+}
+
+extent
+native_window::size() const
+{
+    return _impl->size;
+}
+
+float
+native_window::scale() const
+{
+    return 1.0f; // TODO: Xft.dpi
+}
+
+void
+native_window::show()
+{
+    // TODO: xcb_map_window
+}
+
+void
+native_window::title(std::string_view)
+{
+    // TODO
+}
+
+void
+native_window::request_redraw()
+{
+    // TODO: send Expose
+}
+
+int
+run_event_loop()
+{
+    running = true;
+    // TODO: xcb_wait_for_event loop -> dispatch to listeners
+    return 0;
+}
+
+void
+stop_event_loop()
+{
+    running = false;
+}
+} // namespace pure::host

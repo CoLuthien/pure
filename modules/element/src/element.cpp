@@ -1,0 +1,86 @@
+#include <pure/element/element.hpp>
+
+namespace pure
+{
+view_limits
+element::limits(basic_context const&) const
+{
+    return {{0.0f, 0.0f}, {full_extent, full_extent}};
+}
+
+view_stretch
+element::stretch() const
+{
+    return {1.0f, 1.0f};
+}
+
+element*
+element::hit_test(context const& ctx, point p, bool /*leaf*/, bool control)
+{
+    if (control && !wants_control()) return nullptr;
+    return ctx.bounds.includes(p) ? this : nullptr;
+}
+
+void
+element::draw(context const&)
+{
+}
+
+void
+element::layout(context const&)
+{
+}
+
+void
+element::refresh(context const& ctx)
+{
+    ctx.view.refresh(ctx.bounds);
+}
+
+bool
+element::wants_control() const
+{
+    return false;
+}
+
+bool
+element::click(context const&, mouse_button)
+{
+    return false;
+}
+
+void
+element::drag(context const&, mouse_button)
+{
+}
+
+bool
+element::key(context const&, key_info)
+{
+    return false;
+}
+
+bool
+element::text(context const&, text_info)
+{
+    return false;
+}
+
+bool
+element::cursor(context const&, point, cursor_tracking)
+{
+    return false;
+}
+
+bool
+element::scroll(context const&, point, point)
+{
+    return false;
+}
+
+bool
+element::wants_focus() const
+{
+    return false;
+}
+} // namespace pure
