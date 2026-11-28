@@ -12,6 +12,7 @@
 add_library(pure_ui SHARED
    src/app.cpp
    src/clipboard.cpp
+   src/dialogs.cpp
    src/window.cpp
    src/element/element.cpp
    src/element/view.cpp
@@ -29,6 +30,7 @@ add_library(pure_ui SHARED
    src/element/menu.cpp
    src/element/tooltip.cpp
    src/element/waveform.cpp
+   src/element/dialog.cpp
 )
 add_library(pure::ui ALIAS pure_ui)
 

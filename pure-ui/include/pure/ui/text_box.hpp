@@ -41,7 +41,8 @@ public:
                               text_box_style const& style = {});
 
     std::function<void(std::string const&)> on_change; // after every edit by the user
-    std::function<void(std::string const&)> on_enter;  // Enter pressed
+    std::function<void(std::string const&)>
+        on_enter; // Enter pressed (unset: Enter is left to others)
 
     std::string const& get_text() const { return _text; }
     void               set_text(std::string text); // no on_change

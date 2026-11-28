@@ -196,6 +196,6 @@ open_menu(context const& ctx, std::vector<menu_item> items, point at, menu_style
 {
     auto       m = std::make_shared<menu_element>(std::move(items), style);
     auto const s = m->size();
-    ctx.view.open_popup(m, {at.x, at.y, at.x + s.width, at.y + s.height}, true);
+    ctx.view.open_popup(m, {at.x, at.y, at.x + s.width, at.y + s.height}, popup_kind::menu);
 }
 } // namespace pure

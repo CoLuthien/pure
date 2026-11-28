@@ -22,6 +22,8 @@
 #include <pure/ui/box.hpp>
 #include <pure/ui/button.hpp>
 #include <pure/ui/composite.hpp>
+#include <pure/ui/dialog.hpp>
+#include <pure/ui/dialogs.hpp>
 #include <pure/ui/control.hpp>
 #include <pure/ui/element.hpp>
 #include <pure/ui/label.hpp>

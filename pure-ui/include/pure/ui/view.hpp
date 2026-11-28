@@ -4,12 +4,20 @@
 #include <pure/ui/input.hpp>
 #include <pure/ui/rect.hpp>
 
+#include <cstdint>
 #include <memory>
 
 namespace pure
 {
 class element;
 using element_ptr = std::shared_ptr<element>;
+
+enum class popup_kind
+{
+    menu,
+    passive,
+    modal
+};
 
 // What elements see of the window that hosts them (pure::window implements
 // it). Lets an element ask to be redrawn, e.g. a button changing state.
@@ -43,18 +51,25 @@ public:
     virtual void text_input_area(rect const& /*caret*/) {}
     virtual void cursor(cursor_type /*type*/) {}
 
-    // Popups: elements drawn above the content (menus, tooltips), at bounds
-    // in window coordinates (moved inside the window if they stick out).
-    // An interactive popup takes the input over its area, keys, and closes
-    // (with any other interactive popup) on a click outside it or Escape; a
-    // passive one (tooltip) only shows and closes on any click.
+    // Popups: elements drawn above the content, at bounds in window
+    // coordinates (moved inside the window if they stick out).
+    //  - menu: takes the input over its area and the keyboard; a click
+    //    outside (which does nothing else) or Escape closes it
+    //  - passive (tooltips): only shows; closes on any click, key or wheel
+    //  - modal (dialogs): centered (bounds give the size; height 0: the
+    //    element's minimum), over a dimmed window; everything else gets no
+    //    input until it closes itself (close_popup)
     virtual void open_popup(element_ptr /*popup*/,
                             rect const& /*bounds*/,
-                            bool /*interactive*/ = true)
+                            popup_kind /*kind*/ = popup_kind::menu)
     {
     }
     virtual void close_popup(element const& /*popup*/) {}
-    virtual rect bounds() const { return {}; } // the whole view, logical units
+
+    // The OS window (HWND, X11 window, wl_surface), for OS features pure
+    // does not cover. 0 if there is none (e.g. a test view).
+    virtual std::uintptr_t native_handle() const { return 0; }
+    virtual rect           bounds() const { return {}; } // the whole view, logical units
 
     // All live views (UI thread).
     static void refresh_all();

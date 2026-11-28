@@ -5,6 +5,7 @@
 #include <pure/ui/element.hpp>
 #include <pure/ui/frame.hpp>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string_view>
@@ -40,6 +41,12 @@ public:
     // elements. Set it, or call animate(), to start the frames.
     void on_frame(std::function<bool(frame_info const&)> f);
     void animate(); // request the next frame (e.g. after on_frame went idle)
+
+    // What elements see of this window (ctx.view): popups, dialogs, redraws.
+    pure::view& get_view();
+
+    // The OS window (HWND on Windows), for OS features pure does not cover.
+    std::uintptr_t native_handle() const;
 
     struct impl;
 

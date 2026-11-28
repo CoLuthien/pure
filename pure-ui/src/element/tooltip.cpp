@@ -88,7 +88,7 @@ basic_tooltip::draw(context const& ctx)
     _shown       = true;
     auto const s = _bubble->size();
     rect       r{_mouse.x + 10, _mouse.y + 20, _mouse.x + 10 + s.width, _mouse.y + 20 + s.height};
-    ctx.view.open_popup(_bubble, r, false);
+    ctx.view.open_popup(_bubble, r, popup_kind::passive);
 }
 
 bool

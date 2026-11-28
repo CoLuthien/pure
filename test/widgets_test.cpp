@@ -14,9 +14,9 @@ struct popup_view : pure::view
 {
     using pure::view::refresh;
     void refresh() override {}
-    void open_popup(pure::element_ptr e, pure::rect const& b, bool interactive) override
+    void open_popup(pure::element_ptr e, pure::rect const& b, pure::popup_kind kind) override
     {
-        opened.push_back({e, b, interactive});
+        opened.push_back({e, b, kind != pure::popup_kind::passive, kind});
     }
     void close_popup(pure::element const& e) override
     {
@@ -27,6 +27,7 @@ struct popup_view : pure::view
         pure::element_ptr e;
         pure::rect        bounds;
         bool              interactive;
+        pure::popup_kind  kind;
     };
     std::vector<entry> opened;
 };
@@ -192,6 +193,35 @@ widgets_tests()
         PURE_CHECK(!row.focus_step(ctx, false) && focused() == 0); // off the end (the window wraps)
         PURE_CHECK(row.focus_step(ctx, true) && focused() == 3);   // Shift+Tab from the end
         PURE_CHECK(row.focus_step(ctx, true) && focused() == 2);
+    }
+
+    // ---------------------------------------------------------------- modal dialog
+    {
+        std::string log;
+        auto        name = share(text_box("새 트랙"));
+        auto d = open_dialog(v,
+                             "트랙 이름",
+                             name,
+                             {{"취소", [&] { log += "cancel;"; }, false, true},
+                              {"확인", [&] { log += "ok:" + name->get_text() + ";"; }, true}});
+        PURE_CHECK(v.opened.size() == 1 && v.opened[0].kind == popup_kind::modal);
+        PURE_CHECK(eq(v.opened[0].bounds.width(), 420)); // the view centers it
+        context dctx{v, rec.get_canvas(), d.get(), {0, 0, 420, 200}};
+        d->layout(dctx);
+        d->draw(dctx);
+        PURE_CHECK(d->limits(dctx).min.y > 80); // title + content + buttons
+
+        d->key(dctx, key(key_code::enter)); // primary: closes, then runs
+        PURE_CHECK(log == "ok:새 트랙;" && v.opened.empty());
+
+        auto d2 =
+            open_dialog(v,
+                        "확인",
+                        nullptr,
+                        {{"취소", [&] { log += "cancel;"; }, false, true}, {"확인", {}, true}});
+        context d2ctx{v, rec.get_canvas(), d2.get(), {0, 0, 420, 150}};
+        d2->key(d2ctx, key(key_code::escape)); // the cancel button
+        PURE_CHECK(log == "ok:새 트랙;cancel;" && v.opened.empty());
     }
 
     // ---------------------------------------------------------------- waveform

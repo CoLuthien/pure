@@ -6,6 +6,7 @@
 #include <pure/ui.hpp>
 
 #include <cmath>
+#include <filesystem>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -163,10 +164,67 @@ main(int argc, char* argv[])
         {
             if (btn.kind == pure::mouse_button_kind::right && btn.down)
             {
-                auto st = status;
+                auto        st = status;
+                pure::view& v  = ctx.view;
                 pure::open_menu(
                     ctx,
-                    {{"선택 영역 재생", [st] { st->set_text("메뉴: 재생"); }, "Space"},
+                    {{"파일 열기…",
+                      [st, &v] {
+                          pure::open_file_dialog(
+                              v,
+                              {.title    = "오디오 열기",
+                               .filters  = {{"오디오", "*.wav;*.flac;*.mp3"}, {"모든 파일", "*.*"}},
+                               .multiple = true},
+                              [st](std::vector<std::filesystem::path> files) {
+                                  st->set_text(
+                                      files.empty()
+                                          ? std::string("열기: 취소")
+                                          : "열기: " + std::to_string(files.size()) + "개, " +
+                                                reinterpret_cast<char const*>(
+                                                    files.front().filename().u8string().c_str()));
+                              });
+                      },
+                      "Ctrl+O"},
+                     {"다른 이름으로 저장…",
+                      [st, &v] {
+                          pure::save_file_dialog(
+                              v,
+                              {.title             = "프로젝트 저장",
+                               .filters           = {{"프로젝트", "*.vsp"}},
+                               .file_name         = "새 프로젝트",
+                               .default_extension = "vsp"},
+                              [st](std::filesystem::path path) {
+                                  st->set_text(path.empty()
+                                                   ? std::string("저장: 취소")
+                                                   : "저장: " +
+                                                         std::string(reinterpret_cast<char const*>(
+                                                             path.u8string().c_str())));
+                              });
+                      },
+                      "Ctrl+S"},
+                     {"트랙 이름 바꾸기…",
+                      [st, &v] {
+                          auto name = pure::share(pure::text_box("보컬 1", {.size = 14}));
+                          pure::open_dialog(
+                              v,
+                              "트랙 이름",
+                              pure::share(pure::vtile(
+                                  pure::label("새 이름을 입력하세요.", {.size = 13}, colors::dim),
+                                  pure::top_margin(10, pure::hold(name)))),
+                              {{"취소", {}, false, true},
+                               {"확인",
+                                [st, name] { st->set_text("이름: " + name->get_text()); },
+                                true}});
+                      }},
+                     {"정보…",
+                      [&v] {
+                          pure::message_box(v,
+                                            "pure",
+                                            "pure 컨트롤 예제\nVulkan + HarfBuzz + FreeType",
+                                            pure::message_kind::info);
+                      }},
+                     pure::menu_item::separator(),
+                     {"선택 영역 재생", [st] { st->set_text("메뉴: 재생"); }, "Space"},
                      {"정규화", [st] { st->set_text("메뉴: 정규화"); }},
                      {"페이드 인", [st] { st->set_text("메뉴: 페이드 인"); }},
                      pure::menu_item::separator(),
@@ -187,5 +245,21 @@ main(int argc, char* argv[])
         pure::top_margin(6, pure::layer(pure::box(colors::panel, 8), wave_area{wave, status})));
 
     win.content(pure::layer(pure::box(colors::background), pure::margin({16, 16, 16, 16}, body)));
+
+    // closing asks first (an in-window modal dialog)
+    bool asking = false;
+    win.on_close([&] {
+        if (asking) return;
+        asking = true;
+        pure::open_dialog(win,
+                          "종료",
+                          pure::share(pure::label("저장하지 않은 변경 사항이 있습니다. 종료할까요?",
+                                                  {.size = 13},
+                                                  colors::text)),
+                          {{"취소", [&] { asking = false; }, false, true},
+                           {"저장 안 함", [&] { app.stop(); }},
+                           {"저장 후 종료", [&] { app.stop(); }, true}},
+                          440);
+    });
     return app.run();
 }

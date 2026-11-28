@@ -390,7 +390,8 @@ text_box_element::key(context const& ctx, key_info k)
         if (has_selection()) replace_selection({});
         break;
     case key_code::enter:
-        if (on_enter) on_enter(_text);
+        if (!on_enter) return false; // unused: e.g. a dialog's default button takes it
+        on_enter(_text);
         break;
     default:
         if (!ctrl) return false;
