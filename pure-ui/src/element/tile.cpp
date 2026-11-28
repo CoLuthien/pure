@@ -68,6 +68,8 @@ tile_bounds(std::vector<float> const& edges, std::size_t ix, rect const& b, bool
 view_limits
 vtile_element::limits(basic_context const& ctx) const
 {
+    if (empty()) return {{0.0f, 0.0f}, {0.0f, 0.0f}}; // nothing to show: takes no space
+
     view_limits l{{0.0f, 0.0f}, {full_extent, 0.0f}};
     for (std::size_t i = 0; i < size(); ++i)
     {
@@ -107,6 +109,8 @@ vtile_element::bounds_of(context const& ctx, std::size_t index) const
 view_limits
 htile_element::limits(basic_context const& ctx) const
 {
+    if (empty()) return {{0.0f, 0.0f}, {0.0f, 0.0f}}; // nothing to show: takes no space
+
     view_limits l{{0.0f, 0.0f}, {0.0f, full_extent}};
     for (std::size_t i = 0; i < size(); ++i)
     {
