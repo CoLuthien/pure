@@ -57,6 +57,7 @@ public:
     void                 show();
     void                 title(std::string_view title);
     void                 request_redraw();
+    void                 request_redraw_after(int milliseconds); // e.g. retry while minimized
 
     struct impl;
 

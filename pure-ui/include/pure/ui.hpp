@@ -5,6 +5,7 @@
 
 #include <pure/ui/color.hpp>
 #include <pure/ui/font.hpp>
+#include <pure/ui/frame.hpp>
 #include <pure/ui/input.hpp>
 #include <pure/ui/point.hpp>
 #include <pure/ui/rect.hpp>

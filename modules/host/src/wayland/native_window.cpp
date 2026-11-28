@@ -61,6 +61,12 @@ native_window::request_redraw()
 {
 }
 
+void
+native_window::request_redraw_after(int /*milliseconds*/)
+{
+    request_redraw(); // TODO: a timer
+}
+
 int
 run_event_loop()
 {

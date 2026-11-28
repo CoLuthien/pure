@@ -6,10 +6,31 @@
 #include <pure/gfx/render_surface.hpp>
 #include <pure/host/native_window.hpp>
 
+#include <algorithm>
+#include <chrono>
 #include <utility>
 
 namespace pure
 {
+namespace
+{
+frame_info current; // the frame being drawn (UI thread)
+
+double
+seconds_now()
+{
+    using clock             = std::chrono::steady_clock;
+    static auto const start = clock::now();
+    return std::chrono::duration<double>(clock::now() - start).count();
+}
+} // namespace
+
+frame_info const&
+current_frame()
+{
+    return current;
+}
+
 // The window is the elements' view: it owns the root context, keeps the
 // layout up to date and routes OS input into the element tree.
 struct window::impl : host::window_listener, view
@@ -54,11 +75,26 @@ struct window::impl : host::window_listener, view
     // ------------------------------------------------------------------ view
 
     using view::refresh;
-    void refresh() override { native.request_redraw(); }
+    void refresh() override { redraw(); }
     void relayout() override
     {
         layout_dirty = true;
-        native.request_redraw();
+        redraw();
+    }
+    void request_frame() override
+    {
+        frame_requested = true;
+        redraw();
+    }
+
+    // While painting, requests are only noted: on_paint decides how to
+    // schedule the next frame (it must not spin while nothing can be shown).
+    void redraw()
+    {
+        if (painting)
+            redraw_requested = true;
+        else
+            native.request_redraw();
     }
 
     // ------------------------------------------------------------------ window_listener
@@ -79,12 +115,38 @@ struct window::impl : host::window_listener, view
 
     void on_paint() override
     {
-        surface.draw_frame(colors::white, [this](canvas& cnv) {
+        painting         = true;
+        frame_requested  = false;
+        redraw_requested = false;
+
+        double const now = seconds_now();
+        frame.delta      = frame.index == 0 ? 0.0 : std::min(now - last_frame_time, 0.25);
+        frame.time       = now;
+        last_frame_time  = now;
+        current          = frame;
+
+        if (frame_handler && frame_handler(frame)) frame_requested = true;
+        redraw_requested = false; // what the handler changed is drawn now
+
+        bool const presented = surface.draw_frame(colors::white, [this](canvas& cnv) {
             if (!content) return;
             auto ctx = root_context(cnv);
             ensure_layout(ctx);
             content->draw(ctx);
         });
+        ++frame.index;
+        painting = false;
+
+        // Next frame: right away (vsync paces it: presenting blocks while the
+        // display is behind), or, when nothing could be shown (minimized),
+        // retry later instead of spinning.
+        if (frame_requested || redraw_requested)
+        {
+            if (presented)
+                native.request_redraw();
+            else
+                native.request_redraw_after(100);
+        }
     }
 
     void on_close() override
@@ -149,6 +211,13 @@ struct window::impl : host::window_listener, view
     element_ptr           content;
     std::function<void()> close_handler;
 
+    std::function<bool(frame_info const&)> frame_handler;
+    frame_info                             frame;
+    double                                 last_frame_time  = 0.0;
+    bool                                   painting         = false;
+    bool                                   frame_requested  = false;
+    bool                                   redraw_requested = false;
+
     bool         layout_dirty = true;
     bool         dragging     = false;
     mouse_button drag_button;
@@ -174,5 +243,18 @@ void
 window::on_close(std::function<void()> f)
 {
     _impl->close_handler = std::move(f);
+}
+
+void
+window::on_frame(std::function<bool(frame_info const&)> f)
+{
+    _impl->frame_handler = std::move(f);
+    animate();
+}
+
+void
+window::animate()
+{
+    _impl->request_frame();
 }
 } // namespace pure

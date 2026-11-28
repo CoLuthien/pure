@@ -1,6 +1,8 @@
 #include <pure/host/native_window.hpp>
 
 #include <windows.h>
+
+#include <algorithm>
 #include <windowsx.h>
 
 #include <cstdlib>
@@ -11,7 +13,8 @@ namespace pure::host
 {
 namespace
 {
-constexpr wchar_t class_name[] = L"pure.window";
+constexpr wchar_t  class_name[] = L"pure.window";
+constexpr UINT_PTR redraw_timer = 1; // request_redraw_after
 
 LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
@@ -164,6 +167,15 @@ struct native_window::impl
             ValidateRect(hwnd, nullptr);
             listener.on_paint();
             return 0;
+
+        case WM_TIMER:
+            if (wp == redraw_timer)
+            {
+                KillTimer(hwnd, redraw_timer);
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+            break;
 
         case WM_SIZE:
             if (wp == SIZE_MINIMIZED)
@@ -392,6 +404,12 @@ void
 native_window::request_redraw()
 {
     InvalidateRect(_impl->hwnd, nullptr, FALSE);
+}
+
+void
+native_window::request_redraw_after(int milliseconds)
+{
+    SetTimer(_impl->hwnd, redraw_timer, UINT(std::max(milliseconds, 1)), nullptr);
 }
 
 int

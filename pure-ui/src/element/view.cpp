@@ -52,4 +52,10 @@ view::relayout_all()
 {
     for_each_view([](view& v) { v.relayout(); });
 }
+
+void
+view::request_frame_all()
+{
+    for_each_view([](view& v) { v.request_frame(); });
+}
 } // namespace pure

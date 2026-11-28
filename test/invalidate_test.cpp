@@ -11,8 +11,10 @@ invalidate_tests()
         using pure::view::refresh;
         void refresh() override { ++refreshes; }
         void relayout() override { ++relayouts; }
+        void request_frame() override { ++frames; }
         int  refreshes = 0;
         int  relayouts = 0;
+        int  frames    = 0;
     };
 
     auto lbl = pure::label("before");
@@ -28,6 +30,10 @@ invalidate_tests()
         lbl.set_color(pure::colors::white);
         PURE_CHECK(a.refreshes == 1 && b.refreshes == 1);
         PURE_CHECK(a.relayouts == 1);
+
+        lbl.request_frame(); // animation: the views get a frame request, nothing else
+        PURE_CHECK(a.frames == 1 && b.frames == 1 && a.refreshes == 1);
+        PURE_CHECK(pure::current_frame().index == 0); // no window drew a frame
 
         {
             counting_view c;

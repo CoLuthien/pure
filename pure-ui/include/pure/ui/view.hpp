@@ -25,8 +25,12 @@ public:
     // Element sizes may have changed: lay out again, then redraw.
     virtual void relayout() { refresh(); }
 
+    // Draw again on the next display frame (animation).
+    virtual void request_frame() { refresh(); }
+
     // All live views (UI thread).
     static void refresh_all();
     static void relayout_all();
+    static void request_frame_all();
 };
 } // namespace pure

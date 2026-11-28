@@ -3,6 +3,7 @@
 #include <pure/ui/export.hpp>
 #include <pure/ui/point.hpp>
 #include <pure/ui/element.hpp>
+#include <pure/ui/frame.hpp>
 
 #include <functional>
 #include <memory>
@@ -31,6 +32,14 @@ public:
     }
 
     void on_close(std::function<void()> f); // default: app.stop()
+
+    // Called once per display frame, before drawing. Returning true asks for
+    // the next frame too, so the window redraws at the display's refresh rate
+    // (vsync) for as long as it returns true; return false to go idle. The
+    // place to pull live data (e.g. meters from an engine thread) into the
+    // elements. Set it, or call animate(), to start the frames.
+    void on_frame(std::function<bool(frame_info const&)> f);
+    void animate(); // request the next frame (e.g. after on_frame went idle)
 
     struct impl;
 

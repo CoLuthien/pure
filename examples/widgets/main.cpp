@@ -8,6 +8,7 @@
 #include <pure/ui.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <deque>
@@ -61,7 +62,14 @@ public:
             c.stroke_round_rect(b, r);
         }
 
-        float const knob_x = _value ? b.right - r : b.left + r;
+        // The knob slides: advance by the frame's time and ask for another
+        // frame until it arrives (element animation, at the display's rate).
+        float const target = _value ? 1.0f : 0.0f;
+        float const step   = float(pure::current_frame().delta) / 0.15f; // 150 ms end to end
+        _pos = _pos < target ? std::min(_pos + step, target) : std::max(_pos - step, target);
+        if (_pos != target) request_frame();
+
+        float const knob_x = b.left + r + (b.width() - 2 * r) * _pos;
         float const knob_r = is_pressed() ? r - 2 : r - 3;
         c.fill_color(pure::rgba(0, 0, 0, 50)); // shadow
         c.fill_circle({knob_x, b.top + r + 1}, knob_r);
@@ -73,12 +81,13 @@ protected:
     void clicked(pure::context const& ctx) override
     {
         _value = !_value;
-        refresh(ctx);
+        request_frame(); // start sliding
         if (on_change) on_change(_value);
     }
 
 private:
-    bool _value = true;
+    bool  _value = true;
+    float _pos   = 1.0f; // knob position, 0 (off) .. 1 (on)
 };
 
 // ---------------------------------------------------------------------------- dial gauge
@@ -328,21 +337,22 @@ main(int argc, char* argv[])
     toggle->on_change = [&](bool v) {
         live = v;
         state->set_text(v ? "live" : "paused");
+        if (v) win.animate(); // on_frame went idle while paused: wake it
     };
 
     auto toggle_row = pure::htile(pure::hold(toggle),
                                   pure::left_margin(12, pure::align_middle(pure::hold(state))));
 
-    auto content =
-        pure::vtile(caption("toggle_switch: a pure::control (click it)"),
-                    pure::bottom_margin(20, pure::align_left(toggle_row)),
-                    caption("dial (stroke_arc) + sparkline (paths), fed by a worker thread"),
-                    pure::bottom_margin(
-                        20,
-                        pure::htile(pure::hold(gauge),
-                                    pure::left_margin(20, pure::align_middle(pure::hold(spark))))),
-                    caption("paths: star, pentagram nonzero / even-odd, curves; joins; arc caps"),
-                    shapes{});
+    auto content = pure::vtile(
+        caption("toggle_switch: a pure::control (click it)"),
+        pure::bottom_margin(20, pure::align_left(toggle_row)),
+        caption("dial (stroke_arc) + sparkline (paths): engine data pulled every display frame"),
+        pure::bottom_margin(
+            20,
+            pure::htile(pure::hold(gauge),
+                        pure::left_margin(20, pure::align_middle(pure::hold(spark))))),
+        caption("paths: star, pentagram nonzero / even-odd, curves; joins; arc caps"),
+        shapes{});
 
     win.content(pure::layer(
         pure::box(colors::background),
@@ -350,21 +360,29 @@ main(int argc, char* argv[])
                      pure::layer(pure::box(colors::panel, 10),
                                  pure::margin({24, 20, 24, 20}, pure::align_top(content))))));
 
-    // A pretend sensor: values from a worker thread, applied on the UI thread.
-    std::jthread worker([&app, &live, gauge, spark](std::stop_token stop) {
+    // A pretend engine thread: produces a value much faster than the display
+    // refreshes. It only publishes the latest value; the UI pulls it once per
+    // display frame (on_frame), so the UI runs at vsync whatever the engine's
+    // rate, and nothing is posted per sample.
+    std::atomic<float> latest{0.5f};
+    std::jthread       engine([&latest](std::stop_token stop) {
         std::mt19937 rng{42};
         float        v = 0.5f;
         while (!stop.stop_requested())
         {
-            std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(1000. / 60.));
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
             v = std::clamp(
-                v + std::uniform_real_distribution<float>(-0.08f, 0.08f)(rng), 0.0f, 1.0f);
-            app.post([&live, gauge, spark, v] {
-                if (!live) return;
-                gauge->set(v);
-                spark->push(v);
-            });
+                v + std::uniform_real_distribution<float>(-0.01f, 0.01f)(rng), 0.0f, 1.0f);
+            latest.store(v, std::memory_order_relaxed);
         }
+    });
+
+    win.on_frame([&](pure::frame_info const&) {
+        if (!live) return false; // paused: stop the frames (idle, no CPU)
+        float const v = latest.load(std::memory_order_relaxed);
+        gauge->set(v);
+        spark->push(v);
+        return true;
     });
 
     return app.run();

@@ -42,6 +42,11 @@ public:
     void invalidate() const; // appearance changed: redraw
     void relayout() const;   // size may have changed: lay out again, redraw
 
+    // Animation: draw again on the next display frame (vsync). One-shot: call
+    // it from draw() for as long as the animation runs, and advance it by
+    // current_frame().time / .delta (see frame.hpp).
+    void request_frame() const;
+
     // Control
 
     virtual bool wants_control() const;

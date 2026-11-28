@@ -49,6 +49,12 @@ element::relayout() const
     view::relayout_all();
 }
 
+void
+element::request_frame() const
+{
+    view::request_frame_all();
+}
+
 bool
 element::wants_control() const
 {
