@@ -126,6 +126,7 @@ text_box_element::set_text(std::string text)
     _caret  = on_boundary(_text, _caret);
     _anchor = on_boundary(_text, _anchor);
     _layout = text_layout{_text, _font};
+    clear_history(); // replaced from outside: older edits no longer apply
     invalidate();
 }
 
@@ -139,15 +140,68 @@ text_box_element::set_placeholder(std::string text)
 void
 text_box_element::select(std::size_t anchor, std::size_t caret)
 {
-    _anchor = on_boundary(_text, anchor);
-    _caret  = on_boundary(_text, caret);
+    _anchor    = on_boundary(_text, anchor);
+    _caret     = on_boundary(_text, caret);
+    _last_edit = edit_kind::other; // the next typing starts a new undo step
     restart_blink();
     invalidate();
 }
 
+// ---------------------------------------------------------------------------- undo
+
 void
-text_box_element::replace_selection(std::string_view with)
+text_box_element::record(edit_kind kind)
 {
+    // Typing (or deleting) in a row within a moment is one undo step.
+    double const t   = now();
+    bool const   run = kind != edit_kind::other && kind == _last_edit && t - _last_edit_time < 1.5;
+    _last_edit       = kind;
+    _last_edit_time  = t;
+    _redo.clear();
+    if (run) return;
+    _undo.push_back({_text, _caret, _anchor});
+    if (_undo.size() > max_history) _undo.erase(_undo.begin());
+}
+
+bool
+text_box_element::restore(std::vector<snapshot>& from, std::vector<snapshot>& to)
+{
+    if (from.empty()) return false;
+    to.push_back({_text, _caret, _anchor});
+    auto s = std::move(from.back());
+    from.pop_back();
+    _text      = std::move(s.text);
+    _caret     = s.caret;
+    _anchor    = s.anchor;
+    _last_edit = edit_kind::other;
+    edited();
+    return true;
+}
+
+bool
+text_box_element::undo()
+{
+    return restore(_undo, _redo);
+}
+
+bool
+text_box_element::redo()
+{
+    return restore(_redo, _undo);
+}
+
+void
+text_box_element::clear_history()
+{
+    _undo.clear();
+    _redo.clear();
+    _last_edit = edit_kind::other;
+}
+
+void
+text_box_element::replace_selection(std::string_view with, edit_kind kind)
+{
+    if (kind != edit_kind::recorded) record(kind);
     std::size_t const from = selection_start(), to = selection_end();
     _text.replace(from, to - from, with);
     _caret = _anchor = from + with.size();
@@ -167,6 +221,7 @@ text_box_element::move_caret(std::size_t to, bool extend)
 {
     _caret = to;
     if (!extend) _anchor = to;
+    _last_edit = edit_kind::other; // moving the caret ends a typing run
     restart_blink();
 }
 
@@ -382,12 +437,16 @@ text_box_element::key(context const& ctx, key_info k)
         move_caret(_text.size(), shift);
         break;
     case key_code::backspace:
+        if (_text.empty()) return true;
+        record(edit_kind::deleting);
         if (!has_selection()) _anchor = ctrl ? prev_word(_text, _caret) : prev_char(_text, _caret);
-        if (has_selection()) replace_selection({});
+        if (has_selection()) replace_selection({}, edit_kind::recorded);
         break;
     case key_code::del:
+        if (_caret == _text.size() && !has_selection()) return true;
+        record(edit_kind::deleting);
         if (!has_selection()) _anchor = ctrl ? next_word(_text, _caret) : next_char(_text, _caret);
-        if (has_selection()) replace_selection({});
+        if (has_selection()) replace_selection({}, edit_kind::recorded);
         break;
     case key_code::enter:
         if (!on_enter) return false; // unused: e.g. a dialog's default button takes it
@@ -416,6 +475,12 @@ text_box_element::key(context const& ctx, key_info k)
             if (!paste.empty()) replace_selection(paste);
             break;
         }
+        case 'Z': // Ctrl+Z, Ctrl+Shift+Z; nothing left here: the app's own undo may take it
+            if (!(shift ? redo() : undo())) return false;
+            break;
+        case 'Y':
+            if (!redo()) return false;
+            break;
         default:
             return false;
         }
@@ -430,7 +495,8 @@ text_box_element::text(context const& ctx, text_info info)
     if (info.codepoint < 32 || info.codepoint == 127) return false;
     std::string utf8;
     append_utf8(utf8, info.codepoint);
-    replace_selection(utf8);
+    replace_selection(
+        utf8, info.codepoint == U' ' ? edit_kind::other : edit_kind::typing); // words are steps
     refresh(ctx);
     return true;
 }

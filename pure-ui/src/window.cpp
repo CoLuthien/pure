@@ -422,6 +422,7 @@ struct window::impl : host::window_listener, view
         close_popups(popup_kind::passive);
         bool handled = false;
         dispatch([&](context const& ctx, element& root) { handled = root.key(ctx, k); });
+        if (!handled && key_handler) handled = key_handler(k);
 
         // Tab / Shift+Tab: next / previous focusable element (wrapping around)
         if (!handled && k.key == key_code::tab && k.action != key_action::release)
@@ -457,11 +458,12 @@ struct window::impl : host::window_listener, view
 
     // ------------------------------------------------------------------ state
 
-    app&                  owner;
-    host::native_window   native;
-    gfx::render_surface   surface;
-    element_ptr           content;
-    std::function<void()> close_handler;
+    app&                                 owner;
+    host::native_window                  native;
+    gfx::render_surface                  surface;
+    element_ptr                          content;
+    std::function<void()>                close_handler;
+    std::function<bool(key_info const&)> key_handler;
 
     std::function<bool(frame_info const&)> frame_handler;
     frame_info                             frame;
@@ -499,6 +501,12 @@ void
 window::on_close(std::function<void()> f)
 {
     _impl->close_handler = std::move(f);
+}
+
+void
+window::on_key(std::function<bool(key_info const&)> f)
+{
+    _impl->key_handler = std::move(f);
 }
 
 void

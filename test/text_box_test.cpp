@@ -125,4 +125,43 @@ text_box_tests()
     PURE_CHECK(!box->is_focused() && !v.ime_on);
     row.text(ctx, {U'z', 0}); // no longer goes to the box
     PURE_CHECK(box->get_text() == "X간");
+
+    // undo / redo: a run of typing is one step, a space starts the next word
+    {
+        input_view v2;
+        auto       tb = share(text_box());
+        context    tctx{v2, rec.get_canvas(), tb.get(), {0, 0, 200, 30}};
+        auto       type = [&](std::u32string const& s) {
+            for (char32_t ch : s)
+                tb->text(tctx, {ch, 0});
+        };
+        type(U"hello world");
+        PURE_CHECK(tb->get_text() == "hello world" && tb->can_undo());
+        PURE_CHECK(tb->key(tctx, key(key_code('Z'), mod_control)));
+        PURE_CHECK(tb->get_text() == "hello "); // "world" was one step
+        tb->key(tctx, key(key_code('Z'), mod_control));
+        PURE_CHECK(tb->get_text() == "hello");
+        tb->key(tctx, key(key_code('Y'), mod_control));
+        PURE_CHECK(tb->get_text() == "hello ");
+        tb->key(tctx, key(key_code('Z'), mod_control | mod_shift)); // also redo
+        PURE_CHECK(tb->get_text() == "hello world" && !tb->can_redo());
+
+        tb->key(tctx, key(key_code::backspace));
+        tb->key(tctx, key(key_code::backspace)); // deleting in a row: one step
+        PURE_CHECK(tb->get_text() == "hello wor");
+        tb->key(tctx, key(key_code('Z'), mod_control));
+        PURE_CHECK(tb->get_text() == "hello world" && tb->caret() == 11);
+
+        type(U"!"); // a new edit drops the redo history
+        PURE_CHECK(!tb->can_redo());
+
+        // nothing left: Ctrl+Z is not used (the app's undo gets it)
+        while (tb->undo())
+        {
+        }
+        PURE_CHECK(tb->get_text().empty() && !tb->key(tctx, key(key_code('Z'), mod_control)));
+
+        tb->set_text("from the program"); // clears the history
+        PURE_CHECK(!tb->can_undo() && !tb->can_redo());
+    }
 }

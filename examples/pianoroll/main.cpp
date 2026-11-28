@@ -10,6 +10,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <thread>
+#include <mutex>
+#include <memory>
+#include <functional>
+#include <cstdint>
+#include <condition_variable>
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -63,6 +70,11 @@ struct roll_state
 {
     std::vector<note_event> notes;
     float                   playhead = 0; // beats
+
+    // The roll does not edit the notes itself: it asks the application,
+    // which turns each request into an undoable command (see document below).
+    std::function<void(note_event)>  request_add;
+    std::function<void(std::size_t)> request_remove;
 };
 
 class piano_roll : public pure::element
@@ -143,8 +155,7 @@ public:
     }
 
     // Editing: double-click an empty spot adds a note (snapped to the beat),
-    // right-click a note removes it. The notes are plain app data: change
-    // them, then invalidate().
+    // right-click a note removes it, both as requests to the application.
     bool wants_control() const override { return true; }
 
     bool click(pure::context const& ctx, pure::mouse_button btn) override
@@ -161,15 +172,14 @@ public:
 
         if (btn.kind == pure::mouse_button_kind::right && under != _s.notes.end())
         {
-            _s.notes.erase(under);
-            invalidate();
+            if (_s.request_remove) _s.request_remove(std::size_t(under - _s.notes.begin()));
         }
         else if (btn.kind == pure::mouse_button_kind::left && btn.num_clicks >= 2 &&
                  under == _s.notes.end())
         {
             static char const* const syllables[] = {"라", "랄", "루", "나", "아"};
-            _s.notes.push_back({std::floor(at), 0.95f, key, syllables[_s.notes.size() % 5]});
-            invalidate();
+            if (_s.request_add)
+                _s.request_add({std::floor(at), 0.95f, key, syllables[_s.notes.size() % 5]});
         }
         return true;
     }
@@ -314,6 +324,106 @@ make_song()
     return notes;
 }
 
+// ---------------------------------------------------------------------------- application layer
+//
+// Undo lives here, not in the UI library and not in the engine:
+//  - the document (notes) on the UI thread is the one source of truth
+//  - every edit is a command (apply / revert) on the document; undo is just
+//    another edit, so the engine needs to know nothing about it
+//  - after every change the engine gets an immutable snapshot plus a
+//    version number; results it posts back for an older version are dropped
+
+struct command
+{
+    std::string           name;
+    std::function<void()> apply, revert;
+};
+
+class history
+{
+public:
+    void perform(command c)
+    {
+        _undo.push_back(std::move(c));
+        _redo.clear();
+        _undo.back().apply(); // after the history is updated, so observers see it
+    }
+    bool undo() { return move(_undo, _redo, &command::revert); }
+    bool redo() { return move(_redo, _undo, &command::apply); }
+
+    std::string undo_name() const { return _undo.empty() ? std::string{} : _undo.back().name; }
+    std::string redo_name() const { return _redo.empty() ? std::string{} : _redo.back().name; }
+
+private:
+    static bool move(std::vector<command>& from,
+                     std::vector<command>& to,
+                     std::function<void()> command::* step)
+    {
+        if (from.empty()) return false;
+        to.push_back(std::move(from.back()));
+        from.pop_back();
+        (to.back().*step)();
+        return true;
+    }
+    std::vector<command> _undo, _redo;
+};
+
+using snapshot = std::shared_ptr<std::vector<note_event> const>;
+
+// A stand-in for the synthesis engine: its own thread, always working on the
+// newest snapshot only (older pending jobs are skipped), posting results back.
+class engine
+{
+public:
+    using result_fn = std::function<void(std::uint64_t version, std::size_t notes, double ms)>;
+
+    engine(pure::app& app, result_fn done)
+        : _app{app}, _done{std::move(done)}, _thread{[this](std::stop_token st) { run(st); }}
+    {
+    }
+
+    void submit(snapshot s, std::uint64_t version) // UI thread
+    {
+        {
+            std::lock_guard lock{_mutex};
+            _job     = std::move(s);
+            _version = version;
+        }
+        _cv.notify_one();
+    }
+
+private:
+    void run(std::stop_token st)
+    {
+        while (true)
+        {
+            snapshot      job;
+            std::uint64_t version = 0;
+            {
+                std::unique_lock lock{_mutex};
+                if (!_cv.wait(lock, st, [&] { return _job != nullptr; })) return;
+                job     = std::exchange(_job, nullptr);
+                version = _version;
+            }
+            auto const t0 = std::chrono::steady_clock::now();
+            std::this_thread::sleep_for(
+                std::chrono::milliseconds(120 + 2 * job->size() / 10)); // "synthesis"
+            double const ms =
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0)
+                    .count();
+            _app.post([this, version, n = job->size(), ms] { _done(version, n, ms); });
+        }
+    }
+
+    pure::app&                  _app;
+    result_fn                   _done;
+    std::mutex                  _mutex;
+    std::condition_variable_any _cv;
+    snapshot                    _job;
+    std::uint64_t               _version = 0;
+    std::jthread                _thread; // last: stops (and joins) first
+};
+
 int
 main(int argc, char* argv[])
 {
@@ -323,6 +433,55 @@ main(int argc, char* argv[])
     roll_state state;
     state.notes = make_song();
 
+    history       edits;
+    std::uint64_t version   = 0;
+    int           dropped   = 0;
+    auto          undo_lb   = pure::share(pure::label("", {.size = 12}, colors::dim));
+    auto          engine_lb = pure::share(pure::label("엔진: 대기", {.size = 12}, colors::dim));
+    std::function<void()> changed; // set below, once the roll exists
+
+    engine synth{app, [&](std::uint64_t v, std::size_t n, double ms) {
+                     if (v != version) // the document moved on meanwhile: stale
+                     {
+                         ++dropped;
+                         return;
+                     }
+                     char buf[96];
+                     std::snprintf(buf,
+                                   sizeof buf,
+                                   "엔진: v%llu 합성 완료 (노트 %zu개, %.0f ms, 버린 결과 %d)",
+                                   static_cast<unsigned long long>(v),
+                                   n,
+                                   ms,
+                                   dropped);
+                     engine_lb->set_text(buf);
+                 }};
+
+    state.request_add = [&](note_event n) {
+        std::size_t const at = state.notes.size();
+        edits.perform({"노트 추가 (" + n.lyric + ")",
+                       [&, n, at] {
+                           state.notes.insert(state.notes.begin() + std::ptrdiff_t(at), n);
+                           changed();
+                       },
+                       [&, at] {
+                           state.notes.erase(state.notes.begin() + std::ptrdiff_t(at));
+                           changed();
+                       }});
+    };
+    state.request_remove = [&](std::size_t i) {
+        note_event const n = state.notes[i];
+        edits.perform({"노트 삭제 (" + n.lyric + ")",
+                       [&, i] {
+                           state.notes.erase(state.notes.begin() + std::ptrdiff_t(i));
+                           changed();
+                       },
+                       [&, n, i] {
+                           state.notes.insert(state.notes.begin() + std::ptrdiff_t(i), n);
+                           changed();
+                       }});
+    };
+
     pure::scroller_options opts;
     opts.zoom_x          = true;
     auto roll            = pure::share(pure::scroller(piano_roll{state}, opts));
@@ -331,6 +490,35 @@ main(int argc, char* argv[])
     roll->on_view_change = [&](pure::basic_scroller const&) {
         top->invalidate(); // ruler and keyboard follow the roll
     };
+
+    auto refresh_labels = [&] {
+        auto const u = edits.undo_name(), r = edits.redo_name();
+        undo_lb->set_text((u.empty() ? std::string("실행 취소 없음") : "Ctrl+Z: " + u + " 취소") +
+                          (r.empty() ? std::string() : "   Ctrl+Y: " + r + " 다시"));
+    };
+    changed = [&] {
+        ++version;
+        synth.submit(std::make_shared<std::vector<note_event> const>(state.notes), version);
+        engine_lb->set_text("엔진: v" + std::to_string(version) + " 합성 중...");
+        refresh_labels();
+        roll->invalidate();
+    };
+
+    // the application's shortcuts: keys no element used (a focused text box
+    // would take Ctrl+Z for its own text first)
+    win.on_key([&](pure::key_info const& k) {
+        if (k.action == pure::key_action::release || !(k.modifiers & pure::mod_control))
+            return false;
+        bool const shift = (k.modifiers & pure::mod_shift) != 0;
+        if (k.key == pure::key_code('Z'))
+            shift ? edits.redo() : edits.undo(); // the commands call changed()
+        else if (k.key == pure::key_code('Y'))
+            edits.redo();
+        else
+            return false;
+        return true;
+    });
+    changed(); // the first render
 
     // start at middle C
     roll->scroll_to({0, float(lowest_key + key_count - 1 - 72) * row_height});
@@ -350,9 +538,16 @@ main(int argc, char* argv[])
         {.size = 12},
         colors::dim);
 
-    auto toolbar = pure::vsize(36,
-                               pure::htile(pure::hsize(140, pure::hold(play)),
-                                           pure::left_margin(16, pure::align_middle(hint))));
+    auto toolbar = pure::vsize(
+        56,
+        pure::htile(
+            pure::hsize(140, pure::vsize(36, pure::hold(play))),
+            pure::left_margin(
+                16,
+                pure::vtile(pure::align_left(hint),
+                            pure::top_margin(4,
+                                             pure::htile(pure::hsize(380, pure::hold(undo_lb)),
+                                                         pure::hold(engine_lb)))))));
     auto editor =
         pure::htile(pure::vtile(pure::vsize(24, pure::box(colors::background)), pure::hold(side)),
                     pure::vtile(pure::hold(top), pure::hold(roll)));

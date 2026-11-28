@@ -34,6 +34,12 @@ public:
 
     void on_close(std::function<void()> f); // default: app.stop()
 
+    // Keys no element used (the focused element gets them first, e.g. a text
+    // box takes Ctrl+Z while it has something to undo): the place for the
+    // application's shortcuts such as its own undo. Return true if handled.
+    // Not called while a menu or dialog is open.
+    void on_key(std::function<bool(key_info const&)> f);
+
     // Called once per display frame, before drawing. Returning true asks for
     // the next frame too, so the window redraws at the display's refresh rate
     // (vsync) for as long as it returns true; return false to go idle. The

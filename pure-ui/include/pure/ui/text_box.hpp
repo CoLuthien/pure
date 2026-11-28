@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace pure
 {
@@ -55,6 +56,15 @@ public:
     void        select(std::size_t anchor, std::size_t caret);
     void        select_all() { select(0, _text.size()); }
 
+    // Its own edit history (Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z while focused).
+    // Typing in a row is one step; set_text() clears it. With nothing left
+    // to undo, the keys are left unhandled (window::on_key: the app's undo).
+    bool undo();
+    bool redo();
+    bool can_undo() const { return !_undo.empty(); }
+    bool can_redo() const { return !_redo.empty(); }
+    void clear_history();
+
     // element
     view_limits limits(basic_context const& ctx) const override;
     void        draw(context const& ctx) override;
@@ -74,10 +84,27 @@ private:
     std::size_t        offset_at(context const& ctx, float x) const;
     text_layout const& display() const { return _composition.empty() ? _layout : _display; }
     bool               has_selection() const { return _anchor != _caret; }
-    void               replace_selection(std::string_view with); // the edit primitive
-    void               edited();                                 // after the text changed
-    void               move_caret(std::size_t to, bool extend);
-    void               restart_blink();
+    enum class edit_kind
+    {
+        typing,
+        deleting,
+        other,
+        recorded // already recorded by the caller
+    };
+    struct snapshot
+    {
+        std::string text;
+        std::size_t caret, anchor;
+    };
+    static constexpr std::size_t max_history = 200;
+
+    void record(edit_kind kind); // before an edit
+    bool restore(std::vector<snapshot>& from, std::vector<snapshot>& to);
+    void replace_selection(std::string_view with,
+                           edit_kind        kind = edit_kind::other); // the edit primitive
+    void edited();                                                    // after the text changed
+    void move_caret(std::size_t to, bool extend);
+    void restart_blink();
 
     std::string    _text;
     font_descr     _font;
@@ -95,6 +122,10 @@ private:
     bool        _focused     = false;
     bool        _dragging    = false;
     double      _blink_start = 0.0;
+
+    std::vector<snapshot> _undo, _redo;
+    edit_kind             _last_edit      = edit_kind::other;
+    double                _last_edit_time = 0.0;
 };
 
 inline text_box_element
