@@ -35,6 +35,7 @@
 #include <pure/ui/slider.hpp>
 #include <pure/ui/size.hpp>
 #include <pure/ui/text_box.hpp>
+#include <pure/ui/text_editor.hpp>
 #include <pure/ui/tooltip.hpp>
 #include <pure/ui/waveform.hpp>
 #include <pure/ui/tile.hpp>

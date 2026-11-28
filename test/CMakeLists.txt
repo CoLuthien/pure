@@ -17,6 +17,7 @@ add_executable(pure_tests
    scroller_test.cpp
    image_test.cpp
    widgets_test.cpp
+   text_editor_test.cpp
 )
 target_link_libraries(pure_tests PRIVATE pure::ui)
 target_include_directories(pure_tests PRIVATE
