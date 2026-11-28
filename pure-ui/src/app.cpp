@@ -1,9 +1,6 @@
-#include <pure/ui/app.hpp>
+#include "app_impl.hpp"
 
-#include <pure/gfx/render_device.hpp>
 #include <pure/host/native_window.hpp>
-
-#include <string>
 
 namespace pure
 {
@@ -21,13 +18,9 @@ device_config(std::string const& name)
 }
 } // namespace
 
-struct app::impl
+app::impl::impl(std::string_view name_) : name{name_}, device{device_config(name)}
 {
-    explicit impl(std::string_view name_) : name{name_}, device{device_config(name)} {}
-
-    std::string        name; // must outlive device (app_name points into it)
-    gfx::render_device device;
-};
+}
 
 app::app(int /*argc*/, char* /*argv*/[], std::string_view name)
     : _impl{std::make_unique<impl>(name)}
@@ -46,11 +39,5 @@ void
 app::stop()
 {
     host::stop_event_loop();
-}
-
-gfx::render_device&
-app::device()
-{
-    return _impl->device;
 }
 } // namespace pure

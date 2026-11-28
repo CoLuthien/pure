@@ -1,7 +1,7 @@
 #pragma once
 
-#include <pure/core/color.hpp>
-#include <pure/element/element.hpp>
+#include <pure/ui/color.hpp>
+#include <pure/ui/element.hpp>
 
 namespace pure
 {

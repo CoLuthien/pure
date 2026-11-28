@@ -1,6 +1,6 @@
 #pragma once
 
-#include <pure/core/export.hpp>
+#include <pure/ui/export.hpp>
 #include <pure/text/font.hpp>
 
 #include <cstdint>

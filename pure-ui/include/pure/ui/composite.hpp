@@ -1,6 +1,6 @@
 #pragma once
 
-#include <pure/element/element.hpp>
+#include <pure/ui/element.hpp>
 
 #include <cstddef>
 #include <vector>

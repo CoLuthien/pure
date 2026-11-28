@@ -1,8 +1,8 @@
 #pragma once
 
-#include <pure/core/export.hpp>
-#include <pure/core/point.hpp>
-#include <pure/element/element.hpp>
+#include <pure/ui/export.hpp>
+#include <pure/ui/point.hpp>
+#include <pure/ui/element.hpp>
 
 #include <functional>
 #include <memory>

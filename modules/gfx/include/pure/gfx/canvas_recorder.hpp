@@ -1,8 +1,8 @@
 #pragma once
 
-#include <pure/core/color.hpp>
-#include <pure/core/export.hpp>
-#include <pure/core/rect.hpp>
+#include <pure/ui/color.hpp>
+#include <pure/ui/export.hpp>
+#include <pure/ui/rect.hpp>
 
 #include <cstddef>
 #include <memory>

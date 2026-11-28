@@ -1,9 +1,9 @@
 #pragma once
 
-#include <pure/core/export.hpp>
-#include <pure/core/input.hpp>
-#include <pure/element/context.hpp>
-#include <pure/element/view.hpp>
+#include <pure/ui/export.hpp>
+#include <pure/ui/input.hpp>
+#include <pure/ui/context.hpp>
+#include <pure/ui/view.hpp>
 
 #include <memory>
 #include <type_traits>

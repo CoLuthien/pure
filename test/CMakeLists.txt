@@ -1,4 +1,6 @@
-# Tests link pure::ui (the shared library) to exercise the exported API.
+# White-box tests: link pure::ui (the shared library) like a user would, plus
+# the internal module headers for the engine-level checks (canvas_recorder,
+# fonts, shaping). Those few classes are exported from the DLL for this.
 # TODO: pick a test framework (doctest / Catch2) via FetchContent or find_package.
 
 add_executable(pure_tests
@@ -8,6 +10,11 @@ add_executable(pure_tests
    text_test.cpp
 )
 target_link_libraries(pure_tests PRIVATE pure::ui)
+target_include_directories(pure_tests PRIVATE
+   "${PROJECT_SOURCE_DIR}/modules/core/include"
+   "${PROJECT_SOURCE_DIR}/modules/text/include"
+   "${PROJECT_SOURCE_DIR}/modules/gfx/include"
+)
 set_target_properties(pure_tests PROPERTIES FOLDER "pure/tests")
 
 add_test(NAME pure_tests COMMAND pure_tests)

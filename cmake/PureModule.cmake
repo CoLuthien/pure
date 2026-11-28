@@ -4,14 +4,16 @@
 #    PUBLIC_DEPS  <target>...
 #    PRIVATE_DEPS <target>...)
 #
-# Creates the static library `pure_<name>` (alias `pure::<name>`).
+# Creates the internal static library `pure_<name>` (alias `pure::<name>`).
 #
+#  - include/ : headers shared with the other modules and pure-ui's sources.
+#               Internal: pure-ui links modules PRIVATE, so they never reach
+#               users, and they are not installed.
+#  - src/     : private to the module.
 #  - Built as PIC with hidden visibility: every module is linked, whole-archive,
 #    into the pure-ui shared library, and only PURE_API symbols are exported.
 #  - PURE_UI_EXPORTS is defined privately because module code ends up inside
 #    the pure-ui DLL (dllexport); consumers see dllimport.
-#  - The module registers its target and include dir in global properties that
-#    pure-ui/CMakeLists.txt reads to link and re-export them.
 ###############################################################################
 
 function(pure_add_module name)
@@ -27,11 +29,10 @@ function(pure_add_module name)
       PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
    )
 
-   target_compile_features(${target} PUBLIC cxx_std_20)
    target_compile_definitions(${target} PRIVATE PURE_UI_EXPORTS)
 
    target_link_libraries(${target}
-      PUBLIC  ${ARG_PUBLIC_DEPS}
+      PUBLIC  pure_api ${ARG_PUBLIC_DEPS}
       PRIVATE pure_compile_options ${ARG_PRIVATE_DEPS}
    )
 
@@ -43,6 +44,4 @@ function(pure_add_module name)
    )
 
    set_property(GLOBAL APPEND PROPERTY PURE_MODULE_TARGETS ${target})
-   set_property(GLOBAL APPEND PROPERTY PURE_MODULE_INCLUDE_DIRS
-      "${CMAKE_CURRENT_SOURCE_DIR}/include")
 endfunction()

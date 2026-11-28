@@ -1,6 +1,6 @@
 #pragma once
 
-#include <pure/core/rect.hpp>
+#include <pure/ui/rect.hpp>
 
 namespace pure
 {

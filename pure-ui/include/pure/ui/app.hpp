@@ -1,16 +1,13 @@
 #pragma once
 
-#include <pure/core/export.hpp>
+#include <pure/ui/export.hpp>
 
 #include <memory>
 #include <string_view>
 
 namespace pure
 {
-namespace gfx
-{
-class render_device;
-}
+struct app_access; // internal
 
 class PURE_API app
 {
@@ -23,11 +20,11 @@ public:
     int  run();
     void stop();
 
-    gfx::render_device& device();
-
     struct impl;
 
 private:
+    friend struct app_access;
+
     std::unique_ptr<impl> _impl;
 };
 } // namespace pure

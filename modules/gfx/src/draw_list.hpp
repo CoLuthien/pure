@@ -1,7 +1,7 @@
 #pragma once
 
-#include <pure/core/color.hpp>
-#include <pure/core/rect.hpp>
+#include <pure/ui/color.hpp>
+#include <pure/ui/rect.hpp>
 #include <pure/text/shaped_text.hpp>
 
 #include <cstdint>

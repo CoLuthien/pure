@@ -1,6 +1,9 @@
 #include "test.hpp"
 
+#include <pure/gfx/canvas.hpp>
 #include <pure/gfx/canvas_recorder.hpp>
+#include <pure/text/font.hpp>
+#include <pure/text/shaped_text.hpp>
 #include <pure/text/face.hpp>
 #include <pure/ui.hpp>
 

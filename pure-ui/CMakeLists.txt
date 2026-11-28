@@ -1,5 +1,8 @@
 ###############################################################################
-# pure-ui: the only exported (shared) library.
+# pure-ui: the only exported (shared) library, and the only public headers.
+#
+#  - include/pure/ui/ : the public API (elements, app, window, basic types)
+#  - src/             : app, window and the element implementations
 #
 # Every internal static module is linked in with WHOLE_ARCHIVE so that all
 # PURE_API symbols survive into the DLL/.so, even ones pure-ui itself never
@@ -9,34 +12,40 @@
 add_library(pure_ui SHARED
    src/app.cpp
    src/window.cpp
+   src/element/element.cpp
+   src/element/proxy.cpp
+   src/element/composite.cpp
+   src/element/tile.cpp
+   src/element/layer.cpp
+   src/element/button.cpp
+   src/element/box.cpp
+   src/element/label.cpp
 )
 add_library(pure::ui ALIAS pure_ui)
 
-get_property(pure_module_targets  GLOBAL PROPERTY PURE_MODULE_TARGETS)
-get_property(pure_module_includes GLOBAL PROPERTY PURE_MODULE_INCLUDE_DIRS)
+get_property(pure_module_targets GLOBAL PROPERTY PURE_MODULE_TARGETS)
 
-# Public headers: pure-ui's own plus every module's (build tree), and a single
-# merged include/ directory when installed.
-target_include_directories(pure_ui PUBLIC
-   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
-   "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
+target_include_directories(pure_ui
+   PUBLIC
+      "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+      "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
+   PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
-foreach (dir IN LISTS pure_module_includes)
-   target_include_directories(pure_ui PUBLIC "$<BUILD_INTERFACE:${dir}>")
-endforeach()
 
 target_compile_features(pure_ui PUBLIC cxx_std_20)
 target_compile_definitions(pure_ui PRIVATE PURE_UI_EXPORTS)
 
 # Modules are PRIVATE: consumers link only pure-ui, never the static archives
-# (that would duplicate code/state between the exe and the DLL).
+# (that would duplicate code/state between the exe and the DLL), and never see
+# the modules' headers.
 target_link_libraries(pure_ui PRIVATE
    ${pure_module_targets}
    pure_compile_options
 )
 
 # Force whole-archive for every occurrence of the modules, including the
-# transitive ones (e.g. pure_core pulled in via pure_element).
+# transitive ones (e.g. pure_core pulled in via pure_gfx).
 list(JOIN pure_module_targets "," pure_module_list)
 
 set_target_properties(pure_ui PROPERTIES
@@ -70,9 +79,6 @@ install(TARGETS pure_ui
 )
 
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-foreach (dir IN LISTS pure_module_includes)
-   install(DIRECTORY "${dir}/" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-endforeach()
 
 install(EXPORT pure-ui-targets
    NAMESPACE   pure::

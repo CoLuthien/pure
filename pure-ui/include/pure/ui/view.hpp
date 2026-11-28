@@ -1,7 +1,7 @@
 #pragma once
 
-#include <pure/core/export.hpp>
-#include <pure/core/rect.hpp>
+#include <pure/ui/export.hpp>
+#include <pure/ui/rect.hpp>
 
 namespace pure
 {

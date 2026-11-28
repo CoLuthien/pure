@@ -1,6 +1,6 @@
 #pragma once
 
-#include <pure/core/export.hpp>
+#include <pure/ui/export.hpp>
 
 #include <memory>
 
@@ -13,7 +13,7 @@ struct render_device_config
 };
 
 // One per application: VkInstance, physical/logical device, queues, allocator.
-class PURE_API render_device
+class render_device
 {
 public:
     explicit render_device(render_device_config const& config = {});

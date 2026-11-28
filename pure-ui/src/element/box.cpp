@@ -1,4 +1,4 @@
-#include <pure/element/box.hpp>
+#include <pure/ui/box.hpp>
 #include <pure/gfx/canvas.hpp>
 
 namespace pure

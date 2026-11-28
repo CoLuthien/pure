@@ -1,10 +1,10 @@
 #pragma once
 
-#include <pure/core/color.hpp>
-#include <pure/element/element.hpp>
-#include <pure/text/font.hpp>
-#include <pure/text/shaped_text.hpp>
+#include <pure/ui/color.hpp>
+#include <pure/ui/element.hpp>
+#include <pure/ui/font.hpp>
 
+#include <memory>
 #include <string>
 
 namespace pure
@@ -23,10 +23,13 @@ public:
     void               set_text(std::string text);
 
 private:
-    std::string _text;
-    pure::font  _font;
-    color       _color;
-    shaped_text _shaped;
+    struct shaped; // resolved font + shaped text (internal)
+    static std::shared_ptr<shaped const> shape(std::string const& text, font_descr const& font);
+
+    std::string                   _text;
+    font_descr                    _font;
+    color                         _color;
+    std::shared_ptr<shaped const> _shaped;
 };
 
 inline label_element

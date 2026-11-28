@@ -1,9 +1,9 @@
 #pragma once
 
-#include <pure/core/export.hpp>
-#include <pure/core/input.hpp>
+#include <pure/ui/export.hpp>
+#include <pure/ui/input.hpp>
 #include <pure/core/native_handle.hpp>
-#include <pure/core/point.hpp>
+#include <pure/ui/point.hpp>
 
 #include <memory>
 #include <string_view>
@@ -17,7 +17,7 @@ namespace pure::host
 //    variable (a debugging aid, like GDK_SCALE / QT_SCALE_FACTOR).
 
 // Receives OS events. Implemented by the ui layer (pure::window).
-class PURE_API window_listener
+class window_listener
 {
 public:
     virtual ~window_listener() = default;
@@ -42,7 +42,7 @@ struct window_options
 };
 
 // Thin OS window. No rendering here: gfx renders into handle().
-class PURE_API native_window
+class native_window
 {
 public:
     native_window(window_options const& options, window_listener& listener);
@@ -63,6 +63,6 @@ private:
     std::unique_ptr<impl> _impl;
 };
 
-PURE_API int  run_event_loop();
-PURE_API void stop_event_loop();
+int  run_event_loop();
+void stop_event_loop();
 } // namespace pure::host

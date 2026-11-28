@@ -11,8 +11,8 @@ A Vulkan-based C++ GUI library with an [elements](../elements)-style API.
 | Vulkan | Vulkan SDK 1.3+ (headers, `glslc`) | Vulkan headers + `glslc` |
 | Window system | — | `libxcb1-dev` (X11) or `libwayland-dev libxkbcommon-dev` |
 
-volk and VMA are fetched automatically (FetchContent). The Vulkan loader is
-loaded at runtime, so it is not linked.
+volk, VMA, FreeType and HarfBuzz are fetched automatically (FetchContent).
+The Vulkan loader is loaded at runtime, so it is not linked.
 
 ## Build
 
@@ -27,12 +27,15 @@ llvm-mingw's `bin/`, so keep it on `PATH`.
 
 ## Layout
 
-| Path              | Kind       | Role                                                  |
-|-------------------|------------|-------------------------------------------------------|
-| `modules/core`    | static     | geometry, color, input, native handles, `PURE_API`    |
-| `modules/gfx`     | static     | Vulkan renderer (volk, VMA), Vulkan-free `canvas` API |
-| `modules/host`    | static     | native window and event loop (win32 / x11 / wayland)  |
-| `modules/element` | static     | widget tree                                           |
-| `pure-ui`         | **shared** | `app`, `window`; links all modules (whole-archive)    |
+| Path                      | Kind       | Role                                                       |
+|---------------------------|------------|------------------------------------------------------------|
+| `pure-ui/include/pure/ui` | **public** | the whole API: elements, `app`, `window`, basic types      |
+| `pure-ui/src`             | **shared** | `app`, `window`, element implementations; links all modules |
+| `modules/core`            | static     | native handles (host <-> gfx), version                     |
+| `modules/text`            | static     | font lookup, shaping (HarfBuzz), rasterization (FreeType)  |
+| `modules/gfx`             | static     | Vulkan renderer (volk, VMA), canvas, glyph atlas           |
+| `modules/host`            | static     | native window and event loop (win32 / x11 / wayland)       |
 
-Consumers link only `pure::ui` (`find_package(pure-ui)`).
+Consumers link only `pure::ui` (`find_package(pure-ui)`) and include only
+`<pure/ui.hpp>` / `<pure/ui/...>`. Module headers are internal: they are
+neither visible to consumers nor installed.

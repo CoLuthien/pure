@@ -1,29 +1,26 @@
 #pragma once
 
 // Umbrella header: #include <pure/ui.hpp>
+// Everything public lives under <pure/ui/...>; nothing else is installed.
 
-#include <pure/core/color.hpp>
-#include <pure/core/input.hpp>
-#include <pure/core/point.hpp>
-#include <pure/core/rect.hpp>
-#include <pure/core/version.hpp>
+#include <pure/ui/color.hpp>
+#include <pure/ui/font.hpp>
+#include <pure/ui/input.hpp>
+#include <pure/ui/point.hpp>
+#include <pure/ui/rect.hpp>
+#include <pure/ui/version.hpp>
 
-#include <pure/text/font.hpp>
-#include <pure/text/shaped_text.hpp>
-
-#include <pure/gfx/canvas.hpp>
-
-#include <pure/element/align.hpp>
-#include <pure/element/box.hpp>
-#include <pure/element/button.hpp>
-#include <pure/element/composite.hpp>
-#include <pure/element/element.hpp>
-#include <pure/element/label.hpp>
-#include <pure/element/layer.hpp>
-#include <pure/element/margin.hpp>
-#include <pure/element/proxy.hpp>
-#include <pure/element/size.hpp>
-#include <pure/element/tile.hpp>
+#include <pure/ui/align.hpp>
+#include <pure/ui/box.hpp>
+#include <pure/ui/button.hpp>
+#include <pure/ui/composite.hpp>
+#include <pure/ui/element.hpp>
+#include <pure/ui/label.hpp>
+#include <pure/ui/layer.hpp>
+#include <pure/ui/margin.hpp>
+#include <pure/ui/proxy.hpp>
+#include <pure/ui/size.hpp>
+#include <pure/ui/tile.hpp>
 
 #include <pure/ui/app.hpp>
 #include <pure/ui/window.hpp>

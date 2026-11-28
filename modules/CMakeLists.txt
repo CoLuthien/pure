@@ -1,15 +1,14 @@
 ###############################################################################
-# Internal static modules (dependency order)
+# Internal static engine modules (dependency order). None of their headers are
+# public: the public API is pure-ui/include/pure/ui/.
 #
-#   core     geometry, color, input, native handles, export macro
-#   text     fonts, shaping (HarfBuzz), rasterization (FreeType) -> core
-#   gfx      Vulkan renderer + Vulkan-free canvas API           -> core, text
-#   host     native windows and event loop (win32/x11/wl)       -> core
-#   element  widget tree                                        -> core, gfx
+#   core   native handles (host <-> gfx), version
+#   text   fonts, shaping (HarfBuzz), rasterization (FreeType)
+#   gfx    Vulkan renderer, canvas                          -> core, text
+#   host   native windows and event loop (win32/x11/wl)     -> core
 ###############################################################################
 
 add_subdirectory(core)
 add_subdirectory(text)
 add_subdirectory(gfx)
 add_subdirectory(host)
-add_subdirectory(element)

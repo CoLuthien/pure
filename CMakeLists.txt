@@ -36,7 +36,16 @@ find_package(Vulkan 1.3 REQUIRED COMPONENTS glslc)   # headers + glslc
 include(PureDependencies)                            # volk, VMA (FetchContent)
 
 ###############################################################################
-# Internal static modules  ->  pure-ui shared library
+# Public API headers (pure-ui/include/pure/ui/...) -> internal static engine
+# modules -> pure-ui shared library.
+#
+# pure_api lets the modules see the public headers (they implement some of
+# those types). Only pure-ui/include is visible to, and installed for, users;
+# module headers stay internal.
+
+add_library(pure_api INTERFACE)
+target_include_directories(pure_api INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/pure-ui/include")
+target_compile_features(pure_api INTERFACE cxx_std_20)
 
 add_subdirectory(modules)
 add_subdirectory(pure-ui)

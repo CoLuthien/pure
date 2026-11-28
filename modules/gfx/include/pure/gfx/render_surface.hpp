@@ -1,9 +1,9 @@
 #pragma once
 
-#include <pure/core/color.hpp>
-#include <pure/core/export.hpp>
+#include <pure/ui/color.hpp>
+#include <pure/ui/export.hpp>
 #include <pure/core/native_handle.hpp>
-#include <pure/core/point.hpp>
+#include <pure/ui/point.hpp>
 
 #include <functional>
 #include <memory>
@@ -18,7 +18,7 @@ class render_device;
 // Units: `size` is the framebuffer size in physical pixels. The canvas works
 // in logical units (1 = 1/96 inch); `scale` maps logical -> physical and is
 // applied on the GPU.
-class PURE_API render_surface
+class render_surface
 {
 public:
     render_surface(render_device&              device,

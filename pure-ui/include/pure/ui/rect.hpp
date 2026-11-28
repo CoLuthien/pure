@@ -1,6 +1,6 @@
 #pragma once
 
-#include <pure/core/point.hpp>
+#include <pure/ui/point.hpp>
 
 namespace pure
 {
