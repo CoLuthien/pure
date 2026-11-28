@@ -17,10 +17,12 @@ struct solid_instance
     float rect[4];   // left, top, right, bottom (logical units)
     float color[4];  // premultiplied rgba
     float params[4]; // corner radius, line width (logical; 0 = fill), kind, unused
-    float uv[4];     // glyph: atlas rect, normalized
+    float uv[4];     // glyph: atlas rect, normalized; line: from.xy, to.xy (logical)
 
-    static constexpr float shape = 0.0f;
-    static constexpr float glyph = 1.0f;
+    static constexpr float shape   = 0.0f; // (round) rect, fill or stroke
+    static constexpr float glyph   = 1.0f;
+    static constexpr float line    = 2.0f; // capsule from uv.xy to uv.zw
+    static constexpr float ellipse = 3.0f; // fill or stroke
 };
 
 // Push constant block of solid.vert.

@@ -164,8 +164,11 @@ shaped_text::width() const
 text_metrics
 shaped_text::metrics() const
 {
-    auto const m = _data->font.metrics();
-    return {_data->width, m.ascent, m.descent, m.leading};
+    auto const   m = _data->font.metrics();
+    text_metrics t;
+    static_cast<font_metrics&>(t) = m;
+    t.width                       = _data->width;
+    return t;
 }
 
 std::vector<glyph_run> const&

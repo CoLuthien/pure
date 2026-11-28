@@ -1,5 +1,6 @@
 #pragma once
 
+#include <pure/ui/canvas.hpp>
 #include <pure/ui/color.hpp>
 #include <pure/ui/export.hpp>
 #include <pure/ui/rect.hpp>
@@ -9,7 +10,6 @@
 
 namespace pure::gfx
 {
-class canvas;
 class draw_list;
 
 // A canvas that only records: no GPU, no window. For headless tests and for
@@ -17,14 +17,25 @@ class draw_list;
 class PURE_API canvas_recorder
 {
 public:
+    enum class shape
+    {
+        rect, // incl. round rects (radius) and strokes (line_width)
+        ellipse,
+        line,
+        text
+    };
+
     struct command
     {
+        shape       kind;
         rect        bounds; // logical units, translation applied (text: its ink box)
         color       paint;
         float       radius;
         float       line_width; // 0 = fill
-        bool        is_text;
+        rect        ends;       // line: {from.x, from.y, to.x, to.y}
+        rect        clip;
         std::size_t glyphs; // text: number of glyphs
+        bool        is_text;
     };
 
     canvas_recorder();
@@ -32,13 +43,13 @@ public:
     canvas_recorder(canvas_recorder const&)            = delete;
     canvas_recorder& operator=(canvas_recorder const&) = delete;
 
-    gfx::canvas& get_canvas();
-    void         clear();
-    std::size_t  size() const;
-    command      at(std::size_t i) const;
+    pure::canvas& get_canvas();
+    void          clear();
+    std::size_t   size() const;
+    command       at(std::size_t i) const;
 
 private:
-    std::unique_ptr<draw_list>   _list;
-    std::unique_ptr<gfx::canvas> _canvas;
+    std::unique_ptr<draw_list>    _list;
+    std::unique_ptr<pure::canvas> _canvas;
 };
 } // namespace pure::gfx

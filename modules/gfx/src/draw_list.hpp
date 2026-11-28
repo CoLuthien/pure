@@ -3,47 +3,44 @@
 #include <pure/ui/color.hpp>
 #include <pure/ui/rect.hpp>
 #include <pure/text/shaped_text.hpp>
+#include <pure/text/text_layout_impl.hpp>
 
 #include <cstdint>
 #include <vector>
 
 namespace pure::gfx
 {
-inline pure::font const&
-default_font()
-{
-    static pure::font const f;
-    return f;
-}
+inline constexpr rect no_clip = {-1e30f, -1e30f, 1e30f, 1e30f};
 
 struct draw_state
 {
     point      offset;
-    rect       clip       = {-1e30f, -1e30f, 1e30f, 1e30f};
+    rect       clip       = no_clip;
     color      fill       = colors::black;
     color      stroke     = colors::black;
     float      line_width = 1.0f;
-    pure::font font       = default_font();
+    pure::font font       = resolve_font({});
     int        text_align = 0; // canvas::text_alignment flags
 };
 
 enum class draw_op
 {
-    fill_rect,
-    fill_round_rect,
-    stroke_rect,
+    fill_rect, // also round rects (radius > 0) and strokes (line_width > 0)
+    ellipse,   // fill or stroke (line_width > 0)
+    line,      // from/to in `ends`, width in line_width
     text
 };
 
 struct draw_cmd
 {
     draw_op       op;
-    rect          bounds; // logical, translated
+    rect          bounds; // logical, translated (line: bounding box incl. width)
     rect          clip;
     color         paint;
     float         radius     = 0.0f;
-    float         line_width = 0.0f;
-    std::uint32_t text       = 0; // op == text: index into draw_list::texts()
+    float         line_width = 0.0f; // 0 = fill
+    rect          ends       = {};   // line: {from.x, from.y, to.x, to.y}
+    std::uint32_t text       = 0;    // op == text: index into draw_list::texts()
 };
 
 struct text_draw

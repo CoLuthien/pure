@@ -1,12 +1,100 @@
-#include <pure/gfx/canvas.hpp>
+// pure::canvas (public API) records into the internal gfx::draw_list.
+
+#include <pure/ui/canvas.hpp>
 
 #include "draw_list.hpp"
 
-namespace pure::gfx
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+
+namespace pure
 {
-canvas::canvas(draw_list& list) : _list{list}
+using gfx::draw_cmd;
+using gfx::draw_op;
+
+namespace
+{
+// fill_text(string) is called every frame with mostly the same strings:
+// cache the shaping. Bounded by simply starting over when it grows large.
+shaped_text const&
+shape_cached(pure::font const& f, std::string_view utf8)
+{
+    static std::unordered_map<std::string, shaped_text> cache;
+
+    auto const& d = f.descr();
+    std::string key;
+    key.reserve(d.family.size() + utf8.size() + 16);
+    key.append(d.family).push_back('\0');
+    char nums[12];
+    std::memcpy(nums, &d.size, 4);
+    std::memcpy(nums + 4, &d.weight, 4);
+    int const slant = static_cast<int>(d.slant);
+    std::memcpy(nums + 8, &slant, 4);
+    key.append(nums, sizeof(nums)).append(utf8);
+
+    if (auto it = cache.find(key); it != cache.end()) return it->second;
+    if (cache.size() >= 4096) cache.clear();
+    return cache.emplace(std::move(key), shaped_text{f, utf8}).first->second;
+}
+
+rect
+intersect(rect const& a, rect const& b)
+{
+    rect r{std::max(a.left, b.left),
+           std::max(a.top, b.top),
+           std::min(a.right, b.right),
+           std::min(a.bottom, b.bottom)};
+    if (r.right < r.left) r.right = r.left;
+    if (r.bottom < r.top) r.bottom = r.top;
+    return r;
+}
+
+void
+add_text(gfx::draw_list& list, shaped_text const& text, point p)
+{
+    auto const& s = list.state();
+    auto const  m = text.metrics();
+
+    switch (s.text_align & 3)
+    {
+    case canvas::right:
+        p.x -= m.width;
+        break;
+    case canvas::center:
+        p.x -= m.width / 2;
+        break;
+    default:
+        break;
+    }
+    switch (s.text_align & 12)
+    {
+    case canvas::top:
+        p.y += m.ascent;
+        break;
+    case canvas::middle:
+        p.y += (m.ascent - m.descent) / 2;
+        break;
+    case canvas::bottom:
+        p.y -= m.descent;
+        break;
+    default:
+        break;
+    }
+
+    point const origin = p + s.offset;
+    rect const  bounds{origin.x, origin.y - m.ascent, origin.x + m.width, origin.y + m.descent};
+    list.add_text({text, origin}, {draw_op::text, bounds, s.clip, s.fill});
+}
+} // namespace
+
+canvas::canvas(gfx::draw_list& list) : _list{list}
 {
 }
+
+// ---------------------------------------------------------------------------- state
 
 void
 canvas::save()
@@ -30,8 +118,8 @@ canvas::translate(point offset)
 void
 canvas::clip(rect const& r)
 {
-    // TODO: intersect with the current clip
-    _list.state().clip = r.move(_list.state().offset);
+    auto& s = _list.state();
+    s.clip  = intersect(s.clip, r.move(s.offset));
 }
 
 void
@@ -49,34 +137,100 @@ canvas::stroke_color(color c)
 void
 canvas::line_width(float w)
 {
-    _list.state().line_width = w;
+    _list.state().line_width = std::max(w, 0.0f);
 }
+
+// ---------------------------------------------------------------------------- shapes
 
 void
 canvas::fill_rect(rect const& r)
 {
-    auto const& s = _list.state();
-    _list.add({draw_op::fill_rect, r.move(s.offset), s.clip, s.fill});
+    fill_round_rect(r, 0.0f);
 }
 
 void
 canvas::fill_round_rect(rect const& r, float radius)
 {
     auto const& s = _list.state();
-    _list.add({draw_op::fill_round_rect, r.move(s.offset), s.clip, s.fill, radius});
+    _list.add({draw_op::fill_rect, r.move(s.offset), s.clip, s.fill, radius});
+}
+
+void
+canvas::fill_ellipse(rect const& b)
+{
+    auto const& s = _list.state();
+    _list.add({draw_op::ellipse, b.move(s.offset), s.clip, s.fill});
+}
+
+void
+canvas::fill_circle(point c, float r)
+{
+    fill_ellipse({c.x - r, c.y - r, c.x + r, c.y + r});
 }
 
 void
 canvas::stroke_rect(rect const& r)
 {
-    auto const& s = _list.state();
-    _list.add({draw_op::stroke_rect, r.move(s.offset), s.clip, s.stroke, 0.0f, s.line_width});
+    stroke_round_rect(r, 0.0f);
 }
 
 void
-canvas::font(pure::font const& f)
+canvas::stroke_round_rect(rect const& r, float radius)
 {
-    _list.state().font = f;
+    auto const& s = _list.state();
+    if (s.line_width <= 0.0f) return;
+    // The shader insets strokes by half the width; grow so the stroke is
+    // centered on the outline, as documented.
+    float const h = s.line_width / 2;
+    rect const  g{r.left - h, r.top - h, r.right + h, r.bottom + h};
+    _list.add({draw_op::fill_rect,
+               g.move(s.offset),
+               s.clip,
+               s.stroke,
+               radius > 0 ? radius + h : 0.0f,
+               s.line_width});
+}
+
+void
+canvas::stroke_ellipse(rect const& b)
+{
+    auto const& s = _list.state();
+    if (s.line_width <= 0.0f) return;
+    float const h = s.line_width / 2;
+    rect const  g{b.left - h, b.top - h, b.right + h, b.bottom + h};
+    _list.add({draw_op::ellipse, g.move(s.offset), s.clip, s.stroke, 0.0f, s.line_width});
+}
+
+void
+canvas::stroke_circle(point c, float r)
+{
+    stroke_ellipse({c.x - r, c.y - r, c.x + r, c.y + r});
+}
+
+void
+canvas::line(point from, point to)
+{
+    auto const& s = _list.state();
+    if (s.line_width <= 0.0f) return;
+    point const a = from + s.offset;
+    point const b = to + s.offset;
+    float const h = s.line_width / 2;
+    rect const  box{std::min(a.x, b.x) - h,
+                    std::min(a.y, b.y) - h,
+                    std::max(a.x, b.x) + h,
+                    std::max(a.y, b.y) + h};
+
+    draw_cmd cmd{draw_op::line, box, s.clip, s.stroke, 0.0f, s.line_width};
+    cmd.ends = {a.x, a.y, b.x, b.y};
+    _list.add(cmd);
+}
+
+// ---------------------------------------------------------------------------- text
+
+void
+canvas::font(font_descr const& f)
+{
+    _list.state().font = resolve_font(f);
 }
 
 void
@@ -88,49 +242,18 @@ canvas::text_align(int align)
 void
 canvas::fill_text(std::string_view utf8, point p)
 {
-    fill_text(shaped_text(_list.state().font, utf8), p);
+    add_text(_list, shape_cached(_list.state().font, utf8), p);
 }
 
 void
-canvas::fill_text(shaped_text const& text, point p)
+canvas::fill_text(text_layout const& text, point p)
 {
-    auto const& s = _list.state();
-    auto const  m = text.metrics();
-
-    switch (s.text_align & 3)
-    {
-    case right:
-        p.x -= m.width;
-        break;
-    case center:
-        p.x -= m.width / 2;
-        break;
-    default:
-        break;
-    }
-    switch (s.text_align & 12)
-    {
-    case top:
-        p.y += m.ascent;
-        break;
-    case middle:
-        p.y += (m.ascent - m.descent) / 2;
-        break;
-    case bottom:
-        p.y -= m.descent;
-        break;
-    default:
-        break;
-    }
-
-    point const origin = p + s.offset;
-    rect const  bounds{origin.x, origin.y - m.ascent, origin.x + m.width, origin.y + m.descent};
-    _list.add_text({text, origin}, {draw_op::text, bounds, s.clip, s.fill});
+    add_text(_list, text.get_impl().shaped, p);
 }
 
 text_metrics
 canvas::measure_text(std::string_view utf8) const
 {
-    return shaped_text(_list.state().font, utf8).metrics();
+    return shape_cached(_list.state().font, utf8).metrics();
 }
-} // namespace pure::gfx
+} // namespace pure

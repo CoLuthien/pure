@@ -1,4 +1,4 @@
-#include <pure/gfx/canvas.hpp>
+#include <pure/ui/canvas.hpp>
 #include <pure/gfx/render_surface.hpp>
 
 #include "device_impl.hpp"
@@ -199,11 +199,15 @@ struct render_surface::impl
 
     void add_shape(draw_cmd const& cmd, VkRect2D const& scissor)
     {
-        auto const c = premultiplied(cmd.paint);
+        using vulkan::solid_instance;
+        float const kind = cmd.op == draw_op::line      ? solid_instance::line
+                           : cmd.op == draw_op::ellipse ? solid_instance::ellipse
+                                                        : solid_instance::shape;
+        auto const  c    = premultiplied(cmd.paint);
         add_instance({{cmd.bounds.left, cmd.bounds.top, cmd.bounds.right, cmd.bounds.bottom},
                       {c[0], c[1], c[2], c[3]},
-                      {cmd.radius, cmd.line_width, vulkan::solid_instance::shape, 0.0f},
-                      {}},
+                      {cmd.radius, cmd.line_width, kind, 0.0f},
+                      {cmd.ends.left, cmd.ends.top, cmd.ends.right, cmd.ends.bottom}},
                      scissor);
     }
 
@@ -455,7 +459,7 @@ render_surface::scale() const
     return _impl->scale;
 }
 
-gfx::canvas&
+pure::canvas&
 render_surface::get_canvas()
 {
     return _impl->cnv;

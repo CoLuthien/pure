@@ -8,9 +8,13 @@
 #include <functional>
 #include <memory>
 
-namespace pure::gfx
+namespace pure
 {
 class canvas;
+}
+
+namespace pure::gfx
+{
 class render_device;
 
 // One per window: VkSurfaceKHR + swapchain + per-frame resources.
@@ -40,7 +44,7 @@ public:
 
     // The surface's canvas, for contexts outside draw_frame (e.g. input
     // dispatch). Anything drawn there is discarded at the next frame.
-    gfx::canvas& get_canvas();
+    pure::canvas& get_canvas();
 
     struct impl;
 

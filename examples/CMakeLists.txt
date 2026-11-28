@@ -5,3 +5,4 @@ function(pure_add_example name)
 endfunction()
 
 pure_add_example(hello hello/main.cpp)
+pure_add_example(widgets widgets/main.cpp) # custom elements, public API only

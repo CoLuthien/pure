@@ -10,6 +10,9 @@
 #include <pure/ui/rect.hpp>
 #include <pure/ui/version.hpp>
 
+#include <pure/ui/canvas.hpp>
+#include <pure/ui/text_layout.hpp>
+
 #include <pure/ui/align.hpp>
 #include <pure/ui/box.hpp>
 #include <pure/ui/button.hpp>

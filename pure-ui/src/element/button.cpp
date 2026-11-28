@@ -1,5 +1,5 @@
 #include <pure/ui/button.hpp>
-#include <pure/gfx/canvas.hpp>
+#include <pure/ui/canvas.hpp>
 
 namespace pure
 {

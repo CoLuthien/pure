@@ -47,6 +47,8 @@ struct font_descr
         return with([](font_descr& d) { d.slant = font_slant::italic; });
     }
 
+    friend bool operator==(font_descr const&, font_descr const&) = default;
+
 private:
     template <typename F>
     font_descr with(F f) const
@@ -55,5 +57,21 @@ private:
         f(d);
         return d;
     }
+};
+
+// Logical units. Line height = ascent + descent + leading.
+struct font_metrics
+{
+    float ascent  = 0.0f;
+    float descent = 0.0f; // positive, below the baseline
+    float leading = 0.0f;
+
+    float line_height() const { return ascent + descent + leading; }
+};
+
+// A line of text: its advance width plus its font's vertical metrics.
+struct text_metrics : font_metrics
+{
+    float width = 0.0f;
 };
 } // namespace pure

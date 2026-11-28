@@ -4,11 +4,7 @@
 
 namespace pure
 {
-namespace gfx
-{
 class canvas;
-}
-
 class view;
 class element;
 
@@ -32,14 +28,14 @@ struct view_stretch
 // what lets elements be shared and reused (same model as elements).
 struct basic_context
 {
-    pure::view&  view;
-    gfx::canvas& canvas;
+    pure::view&   view;
+    pure::canvas& canvas;
 };
 
 class context : public basic_context
 {
 public:
-    context(pure::view& view_, gfx::canvas& canvas_, pure::element* element_, rect bounds_)
+    context(pure::view& view_, pure::canvas& canvas_, pure::element* element_, rect bounds_)
         : basic_context{view_, canvas_}, element{element_}, parent{nullptr}, bounds{bounds_}
     {
     }

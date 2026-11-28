@@ -1,6 +1,5 @@
 #include "test.hpp"
 
-#include <pure/gfx/canvas.hpp>
 #include <pure/gfx/canvas_recorder.hpp>
 #include <pure/text/font.hpp>
 #include <pure/text/shaped_text.hpp>
@@ -60,7 +59,7 @@ text_tests()
     // canvas: text is recorded with its alignment applied
     gfx::canvas_recorder rec;
     auto&                cnv = rec.get_canvas();
-    cnv.text_align(gfx::canvas::center | gfx::canvas::middle);
+    cnv.text_align(canvas::center | canvas::middle);
     cnv.fill_text("Hello", {100, 50});
     PURE_CHECK(rec.size() == 1);
     if (rec.size() == 1)

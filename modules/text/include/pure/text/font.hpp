@@ -15,14 +15,6 @@ namespace text
 class face;
 }
 
-// Logical units. Line height = ascent + descent + leading.
-struct font_metrics
-{
-    float ascent  = 0.0f;
-    float descent = 0.0f; // positive, below the baseline
-    float leading = 0.0f;
-};
-
 // A resolved font: the requested face plus fallback faces (for characters it
 // lacks, e.g. Hangul in a Latin-only font), at a size. Cheap to copy.
 // Font files are looked up once per process and cached.

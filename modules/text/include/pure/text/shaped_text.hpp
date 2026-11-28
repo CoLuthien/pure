@@ -26,14 +26,6 @@ struct glyph_run
     std::vector<shaped_glyph>   glyphs;
 };
 
-struct text_metrics
-{
-    float width   = 0.0f;
-    float ascent  = 0.0f;
-    float descent = 0.0f;
-    float leading = 0.0f;
-};
-
 // UTF-8 text shaped with a font (HarfBuzz), split into runs by fallback face.
 // Immutable and cheap to copy: shape once, draw many times.
 //

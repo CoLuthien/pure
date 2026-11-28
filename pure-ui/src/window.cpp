@@ -2,7 +2,7 @@
 
 #include "app_impl.hpp"
 
-#include <pure/gfx/canvas.hpp>
+#include <pure/ui/canvas.hpp>
 #include <pure/gfx/render_surface.hpp>
 #include <pure/host/native_window.hpp>
 
@@ -30,7 +30,7 @@ struct window::impl : host::window_listener, view
         return {0.0f, 0.0f, px.width / s, px.height / s};
     }
 
-    context root_context(gfx::canvas& cnv) { return {*this, cnv, content.get(), logical_bounds()}; }
+    context root_context(canvas& cnv) { return {*this, cnv, content.get(), logical_bounds()}; }
 
     void ensure_layout(context const& ctx)
     {
@@ -79,7 +79,7 @@ struct window::impl : host::window_listener, view
 
     void on_paint() override
     {
-        surface.draw_frame(colors::white, [this](gfx::canvas& cnv) {
+        surface.draw_frame(colors::white, [this](canvas& cnv) {
             if (!content) return;
             auto ctx = root_context(cnv);
             ensure_layout(ctx);

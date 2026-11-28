@@ -46,6 +46,14 @@ composite_tests()
     auto                     relaid = [&] { list->layout(ctx); };
     std::shared_ptr<element> cell   = share(hsize(100, box(colors::black)));
 
+    // an empty tile takes no space on either axis (it must not swallow extra space)
+    {
+        basic_context const bctx{view, rec.get_canvas()};
+        auto const          h = htile().limits(bctx);
+        auto const          v = vtile().limits(bctx);
+        PURE_CHECK(h.max.x == 0 && h.max.y == 0 && v.max.x == 0 && v.max.y == 0);
+    }
+
     // add / insert / remove / clear, each asking for a new layout
     {
         list->add(hsize(100, box(colors::white)));
