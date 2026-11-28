@@ -5,6 +5,8 @@
 
 #include <cmath>
 #include <string>
+#include <vector>
+#include <algorithm>
 
 namespace
 {
@@ -28,6 +30,23 @@ mouse(bool down, float x, float y, int clicks = 1)
     b.pos        = {x, y};
     b.num_clicks = clicks;
     return b;
+}
+bool
+eq_color(pure::color a, pure::color b)
+{
+    return std::fabs(a.red - b.red) < 0.01f && std::fabs(a.green - b.green) < 0.01f &&
+           std::fabs(a.blue - b.blue) < 0.01f && std::fabs(a.alpha - b.alpha) < 0.01f;
+}
+
+// x of the first text drawn right of the gutter area
+float
+first_text_x(pure::gfx::canvas_recorder const& rec)
+{
+    float x = 1e9f;
+    for (std::size_t i = 0; i < rec.size(); ++i)
+        if (rec.at(i).kind == pure::gfx::canvas_recorder::shape::text && rec.at(i).bounds.left >= 8)
+            x = std::min(x, rec.at(i).bounds.left);
+    return x;
 }
 } // namespace
 
@@ -151,4 +170,59 @@ text_editor_tests()
     PURE_CHECK(!ed->scroll(ctx, {0, 1}, {10, 10})); // at the top already
     PURE_CHECK(ed->scroll(ctx, {0, -1}, {10, 10}));
     PURE_CHECK(ed->limits(ctx).min.y >= 4 * 18);
+
+    // ---- support for the application's find / replace
+    {
+        auto    e2 = share(text_editor("별 하나 별 둘 별 셋"));
+        context c2{v, rec.get_canvas(), e2.get(), {0, 0, 400, 120}};
+
+        // replace(): recorded for undo
+        e2->replace(0, std::string("별").size(), "달");
+        PURE_CHECK(e2->get_text() == "달 하나 별 둘 별 셋");
+        PURE_CHECK(e2->undo() && e2->get_text() == "별 하나 별 둘 별 셋");
+
+        // replace all as one undo step (from the end, so offsets stay valid)
+        std::string const        star = "별";
+        std::vector<std::size_t> at;
+        for (std::size_t i = e2->get_text().find(star); i != std::string::npos;
+             i             = e2->get_text().find(star, i + 1))
+            at.push_back(i);
+        PURE_CHECK(at.size() == 3);
+        int group_changes = 0;
+        e2->on_change     = [&](std::string const&) { ++group_changes; };
+        e2->begin_edit_group();
+        for (auto it = at.rbegin(); it != at.rend(); ++it)
+            e2->replace(*it, *it + star.size(), "해");
+        e2->end_edit_group();
+        PURE_CHECK(e2->get_text() == "해 하나 해 둘 해 셋" &&
+                   group_changes == 1); // once, at the end
+        e2->on_change = {};
+        PURE_CHECK(e2->undo() && e2->get_text() == "별 하나 별 둘 별 셋");
+        PURE_CHECK(e2->redo() && e2->get_text() == "해 하나 해 둘 해 셋");
+
+        // highlights are drawn behind the text, one rect per match on a line
+        e2->set_highlights({{0, 3}, {11, 14}}, rgba(255, 200, 0, 100));
+        rec.clear();
+        e2->draw(c2);
+        int highlight_rects = 0;
+        for (std::size_t i = 0; i < rec.size(); ++i)
+            if (rec.at(i).kind == gfx::canvas_recorder::shape::rect &&
+                eq_color(rec.at(i).paint, rgba(255, 200, 0, 100)))
+                ++highlight_rects;
+        PURE_CHECK(highlight_rects == 2);
+
+        // line numbers: one per paragraph, in a gutter that moves the text right
+        e2->set_text("a\nb\nc");
+        rec.clear();
+        e2->draw(c2);
+        float const plain_x   = first_text_x(rec);
+        e2->show_line_numbers = true;
+        rec.clear();
+        e2->draw(c2);
+        int numbers = 0, lines = 0;
+        for (std::size_t i = 0; i < rec.size(); ++i)
+            if (rec.at(i).kind == gfx::canvas_recorder::shape::text)
+                ++(rec.at(i).bounds.left < 30 ? numbers : lines);
+        PURE_CHECK(numbers == 3 && lines == 3); // "1" "2" "3" in the gutter, the text right of it
+    }
 }

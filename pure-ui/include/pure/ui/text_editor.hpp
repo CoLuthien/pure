@@ -1,5 +1,6 @@
 #pragma once
 
+#include <pure/ui/color.hpp>
 #include <pure/ui/element.hpp>
 #include <pure/ui/font.hpp>
 #include <pure/ui/text_box.hpp> // text_box_style
@@ -9,6 +10,7 @@
 #include <functional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace pure
@@ -38,8 +40,9 @@ public:
     std::function<void(std::string const&)> on_change; // after every edit by the user
     std::function<void(std::string const&)> on_submit; // Ctrl+Enter
 
-    bool word_wrap = true;
-    int  min_rows  = 4; // minimum height, in lines
+    bool word_wrap         = true;
+    bool show_line_numbers = false; // per paragraph, in a gutter on the left
+    int  min_rows          = 4;     // minimum height, in lines
 
     std::string const& get_text() const { return _text; }
     void               set_text(std::string text); // no on_change; clears the undo history
@@ -52,6 +55,20 @@ public:
     void        select(std::size_t anchor, std::size_t caret);
     void        select_all() { select(0, _text.size()); }
     std::size_t line_count() const { return _lines.size(); } // visual lines, as of the last layout
+
+    // Editing from the program, recorded for undo like the user's edits
+    // (e.g. find and replace). The caret goes after the new text.
+    void replace(std::size_t from, std::size_t to, std::string_view text);
+
+    // Edits between begin and end are one undo step (e.g. "replace all"),
+    // and on_change is called once, at the end. Nestable.
+    void begin_edit_group();
+    void end_edit_group();
+
+    // Ranges [from, to) drawn behind the text (e.g. search matches). They do
+    // not follow edits: set them again from on_change if they should.
+    void set_highlights(std::vector<std::pair<std::size_t, std::size_t>> ranges,
+                        color c = rgba(230, 180, 60, 90));
 
     bool undo();
     bool redo();
@@ -79,6 +96,7 @@ private:
     {
         std::size_t begin, end; // byte range in the displayed text, without the '\n'
         text_layout layout;
+        int         paragraph = -1; // on a paragraph's first line: its index
     };
     struct segment // a wrapped line of one paragraph, relative to it
     {
@@ -100,6 +118,7 @@ private:
 
     // layout
     rect                 inner(rect const& bounds) const;
+    float                gutter_width() const;
     void                 build(float width) const; // _lines for the displayed text at width
     void                 build(context const& ctx) const { build(inner(ctx.bounds).width()); }
     std::vector<segment> wrap(std::string const& paragraph, float width) const;
@@ -138,8 +157,14 @@ private:
     std::size_t _drag_origin = 0;
 
     std::vector<snapshot> _undo, _redo;
-    edit_kind             _last_edit      = edit_kind::other;
-    double                _last_edit_time = 0;
+    edit_kind             _last_edit        = edit_kind::other;
+    double                _last_edit_time   = 0;
+    int                   _group_depth      = 0;
+    bool                  _changed_in_group = false;
+
+    std::vector<std::pair<std::size_t, std::size_t>> _highlights;
+    color                                            _highlight_color;
+    float                                            _digit_width = 0;
 
     mutable std::vector<line> _lines;
     mutable std::string       _built_text;
