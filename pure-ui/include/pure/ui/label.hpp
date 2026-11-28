@@ -20,7 +20,9 @@ public:
     void        draw(context const& ctx) override;
 
     std::string const& get_text() const { return _text; }
-    void               set_text(std::string text);
+    void               set_text(std::string text); // redraws (and re-lays out) by itself
+    color              get_color() const { return _color; }
+    void               set_color(color c); // redraws by itself
 
 private:
     struct shaped; // resolved font + shaped text (internal)

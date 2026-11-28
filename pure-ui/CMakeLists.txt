@@ -13,6 +13,7 @@ add_library(pure_ui SHARED
    src/app.cpp
    src/window.cpp
    src/element/element.cpp
+   src/element/view.cpp
    src/element/proxy.cpp
    src/element/composite.cpp
    src/element/tile.cpp

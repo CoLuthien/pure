@@ -37,6 +37,18 @@ element::refresh(context const& ctx)
     ctx.view.refresh(ctx.bounds);
 }
 
+void
+element::invalidate() const
+{
+    view::refresh_all();
+}
+
+void
+element::relayout() const
+{
+    view::relayout_all();
+}
+
 bool
 element::wants_control() const
 {

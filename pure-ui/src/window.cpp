@@ -53,6 +53,11 @@ struct window::impl : host::window_listener, view
 
     using view::refresh;
     void refresh() override { native.request_redraw(); }
+    void relayout() override
+    {
+        layout_dirty = true;
+        native.request_redraw();
+    }
 
     // ------------------------------------------------------------------ window_listener
 

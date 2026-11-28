@@ -36,6 +36,12 @@ public:
     virtual void     layout(context const& ctx);
     void             refresh(context const& ctx); // ask the view to redraw ctx.bounds
 
+    // For state changes outside of an event (no context at hand), e.g. a
+    // setter called from app.post(). UI thread only. Requests coalesce: many
+    // calls before the next frame cost one redraw.
+    void invalidate() const; // appearance changed: redraw
+    void relayout() const;   // size may have changed: lay out again, redraw
+
     // Control
 
     virtual bool wants_control() const;

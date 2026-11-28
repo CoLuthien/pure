@@ -1,6 +1,9 @@
 #include <pure/ui.hpp>
 
+#include <chrono>
 #include <cstdio>
+#include <string>
+#include <thread>
 
 // Everything here is in logical units (1 = 1/96 inch); pure scales it to the
 // monitor's DPI. Try: set PURE_SCALE_FACTOR=2 before running.
@@ -60,11 +63,29 @@ main(int argc, char* argv[])
                                                         pure::font_descr{}.sized(12).italic(),
                                                         colors::dim_text))));
 
+    // Updated from a worker thread: the label redraws itself once posted.
+    auto status = pure::share(pure::label("worker: starting", {.size = 14}, colors::green));
+
+    auto panel_body =
+        pure::vtile(text, pure::top_margin(24, pure::align_center(pure::hold(status))));
+
     auto panel = pure::top_margin(
-        20, pure::layer(pure::box(colors::panel, 8), pure::align_center_middle(text)));
+        20, pure::layer(pure::box(colors::panel, 8), pure::align_center_middle(panel_body)));
 
     win.content(pure::layer(pure::box(colors::background),
                             pure::margin({20, 20, 20, 20}, pure::vtile(buttons, panel))));
+
+    // Declared after app/win, so it stops (and joins) before they go away.
+    std::jthread worker([&app, status](std::stop_token stop) {
+        for (int tick = 1; !stop.stop_requested(); ++tick)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            std::string msg = "worker: tick " + std::to_string(tick);
+            for (int i = 0; i < tick % 4; ++i)
+                msg += " ●";
+            app.post([status, msg] { status->set_text(msg); });
+        }
+    });
 
     return app.run();
 }

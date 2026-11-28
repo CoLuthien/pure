@@ -7,6 +7,7 @@ void layout_tests();
 void button_tests();
 void text_tests();
 void post_tests();
+void invalidate_tests();
 
 int
 main()
@@ -16,6 +17,7 @@ main()
     button_tests();
     text_tests();
     post_tests();
+    invalidate_tests();
 
     if (pure::test::failures) std::fprintf(stderr, "%d check(s) failed\n", pure::test::failures);
     return pure::test::failures ? 1 : 0;

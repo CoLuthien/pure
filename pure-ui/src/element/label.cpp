@@ -49,5 +49,13 @@ label_element::set_text(std::string text)
 {
     _text   = std::move(text);
     _shaped = shape(_text, _font);
+    relayout(); // the width changed
+}
+
+void
+label_element::set_color(color c)
+{
+    _color = c;
+    invalidate();
 }
 } // namespace pure
