@@ -370,9 +370,8 @@ main(int argc, char* argv[])
         float        v = 0.5f;
         while (!stop.stop_requested())
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-            v = std::clamp(
-                v + std::uniform_real_distribution<float>(-0.01f, 0.01f)(rng), 0.0f, 1.0f);
+            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+            v = std::clamp(v + std::uniform_real_distribution<float>(-0.1f, 0.1f)(rng), 0.0f, 1.0f);
             latest.store(v, std::memory_order_relaxed);
         }
     });

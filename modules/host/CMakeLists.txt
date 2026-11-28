@@ -19,3 +19,7 @@ pure_add_module(host
    PRIVATE_DEPS
       pure_platform
 )
+
+if (WIN32)
+   target_link_libraries(pure_host PRIVATE imm32) # input method (IME)
+endif()

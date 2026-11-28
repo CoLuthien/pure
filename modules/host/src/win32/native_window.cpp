@@ -1,11 +1,14 @@
 #include <pure/host/native_window.hpp>
 
 #include <windows.h>
+#include <imm.h>
 
 #include <algorithm>
 #include <windowsx.h>
 
 #include <cstdlib>
+#include <cstring>
+#include <cwchar>
 #include <stdexcept>
 #include <string>
 
@@ -59,6 +62,27 @@ widen(std::string_view s)
     return w;
 }
 
+std::string
+narrow(wchar_t const* w, int n)
+{
+    if (n <= 0) return {};
+    int const   len = WideCharToMultiByte(CP_UTF8, 0, w, n, nullptr, 0, nullptr, nullptr);
+    std::string s(static_cast<std::size_t>(len), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w, n, s.data(), len, nullptr, nullptr);
+    return s;
+}
+
+// The IME's composition string (GCS_COMPSTR / GCS_RESULTSTR) as UTF-16.
+std::wstring
+ime_string(HIMC imc, DWORD which)
+{
+    LONG const bytes = ImmGetCompositionStringW(imc, which, nullptr, 0);
+    if (bytes <= 0) return {};
+    std::wstring w(static_cast<std::size_t>(bytes) / sizeof(wchar_t), L'\0');
+    ImmGetCompositionStringW(imc, which, w.data(), DWORD(bytes));
+    return w;
+}
+
 int
 current_modifiers()
 {
@@ -94,6 +118,18 @@ translate_key(WPARAM vk)
         return key_code::up;
     case VK_DOWN:
         return key_code::down;
+    case VK_HOME:
+        return key_code::home;
+    case VK_END:
+        return key_code::end;
+    case VK_PRIOR:
+        return key_code::page_up;
+    case VK_NEXT:
+        return key_code::page_down;
+    case VK_INSERT:
+        return key_code::insert;
+    case VK_DELETE:
+        return key_code::del;
     default:
         return key_code::unknown;
     }
@@ -256,6 +292,7 @@ struct native_window::impl
         case WM_SYSKEYDOWN:
         case WM_KEYUP:
         case WM_SYSKEYUP: {
+            if (wp == VK_PROCESSKEY) break; // the IME consumed it (composition messages follow)
             bool const up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
             key_info   k;
             k.key       = translate_key(wp);
@@ -282,8 +319,93 @@ struct native_window::impl
             if (cp >= 32 && cp != 127) listener.on_text(cp);
             return 0;
         }
+
+            // ------------------------------------------------------------ IME
+            // The composition is drawn by the text element itself (inline), so
+            // the IME's own composition window is suppressed; its candidate
+            // window stays, placed at the caret.
+
+        case WM_SYSCOMMAND:
+            // Alt pressed alone would enter menu mode and swallow the next key
+            // (there is no menu bar). Alt+Space (window menu) and Alt+F4 stay.
+            if ((wp & 0xFFF0) == SC_KEYMENU && lp == 0) return 0;
+            break;
+
+        case WM_IME_SETCONTEXT:
+            lp &= ~LPARAM(ISC_SHOWUICOMPOSITIONWINDOW);
+            break; // DefWindowProc with the composition window hidden
+
+        case WM_IME_STARTCOMPOSITION:
+            place_ime_windows();
+            return 0; // no default composition window
+
+        case WM_IME_COMPOSITION: {
+            HIMC imc = ImmGetContext(hwnd);
+            if (!imc) break;
+            if (lp & GCS_RESULTSTR) // committed: deliver as text
+            {
+                auto const result = ime_string(imc, GCS_RESULTSTR);
+                listener.on_composition({}); // the preedit is replaced by the text
+                for (std::size_t i = 0; i < result.size(); ++i)
+                {
+                    char32_t cp = result[i];
+                    if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < result.size())
+                        cp = 0x10000 + ((cp - 0xD800) << 10) + (char32_t(result[++i]) - 0xDC00);
+                    if (cp >= 32) listener.on_text(cp);
+                }
+            }
+            if (lp & GCS_COMPSTR)
+            {
+                auto const       comp = ime_string(imc, GCS_COMPSTR);
+                composition_info info;
+                info.text      = narrow(comp.data(), int(comp.size()));
+                LONG const pos = (lp & GCS_CURSORPOS)
+                                     ? ImmGetCompositionStringW(imc, GCS_CURSORPOS, nullptr, 0)
+                                     : LONG(comp.size());
+                info.cursor = narrow(comp.data(), std::clamp(int(pos), 0, int(comp.size()))).size();
+                listener.on_composition(info);
+            }
+            ImmReleaseContext(hwnd, imc);
+            place_ime_windows();
+            return 0; // handled: no WM_IME_CHAR / WM_CHAR for the result
+        }
+
+        case WM_IME_ENDCOMPOSITION:
+            listener.on_composition({});
+            return 0;
+
+        case WM_SETCURSOR:
+            if (LOWORD(lp) == HTCLIENT)
+            {
+                SetCursor(cursor);
+                return TRUE;
+            }
+            break;
         }
         return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+
+    // Composition / candidate windows at the caret (ime_area, logical units).
+    void place_ime_windows()
+    {
+        HIMC imc = ImmGetContext(hwnd);
+        if (!imc) return;
+        LONG const left   = LONG(ime_area.left * scale);
+        LONG const top    = LONG(ime_area.top * scale);
+        LONG const bottom = LONG(ime_area.bottom * scale);
+
+        COMPOSITIONFORM comp{};
+        comp.dwStyle      = CFS_POINT;
+        comp.ptCurrentPos = {left, top};
+        ImmSetCompositionWindow(imc, &comp);
+
+        CANDIDATEFORM cand{};
+        cand.dwIndex      = 0;
+        cand.dwStyle      = CFS_EXCLUDE; // below the caret, never over it
+        cand.ptCurrentPos = {left, bottom};
+        cand.rcArea       = {left, top, left + 1, bottom};
+        ImmSetCandidateWindow(imc, &cand);
+        ImmReleaseContext(hwnd, imc);
     }
 
     window_listener& listener;
@@ -292,6 +414,8 @@ struct native_window::impl
     bool             active         = false; // dispatch events only after show()
     char32_t         high_surrogate = 0;
     bool             tracking_leave = false; // TrackMouseEvent(TME_LEAVE) armed
+    rect             ime_area;               // caret, logical units
+    HCURSOR          cursor = LoadCursorW(nullptr, IDC_ARROW);
 };
 
 namespace
@@ -347,6 +471,7 @@ native_window::native_window(window_options const& options, window_listener& lis
                                        this_module(),
                                        _impl.get());
     if (!hwnd) throw std::runtime_error("pure: CreateWindowExW failed");
+    ImmAssociateContextEx(hwnd, nullptr, 0); // IME off until text is edited
 
     // The window may have landed on a monitor whose DPI differs from the system's.
     UINT const window_dpi = GetDpiForWindow(hwnd);
@@ -410,6 +535,82 @@ void
 native_window::request_redraw_after(int milliseconds)
 {
     SetTimer(_impl->hwnd, redraw_timer, UINT(std::max(milliseconds, 1)), nullptr);
+}
+
+void
+native_window::enable_text_input(bool enable)
+{
+    // No input context = no IME: keys arrive as plain keys (shortcuts work in
+    // any input language); the default context comes back for text editing.
+    ImmAssociateContextEx(_impl->hwnd, nullptr, enable ? IACE_DEFAULT : 0);
+}
+
+void
+native_window::text_input_area(rect const& area)
+{
+    if (area == _impl->ime_area) return;
+    _impl->ime_area = area;
+    _impl->place_ime_windows();
+}
+
+void
+native_window::cursor(cursor_type type)
+{
+    LPCWSTR id = IDC_ARROW;
+    switch (type)
+    {
+    case cursor_type::arrow:
+        id = IDC_ARROW;
+        break;
+    case cursor_type::ibeam:
+        id = IDC_IBEAM;
+        break;
+    case cursor_type::hand:
+        id = IDC_HAND;
+        break;
+    case cursor_type::h_resize:
+        id = IDC_SIZEWE;
+        break;
+    case cursor_type::v_resize:
+        id = IDC_SIZENS;
+        break;
+    }
+    _impl->cursor = LoadCursorW(nullptr, id);
+    SetCursor(_impl->cursor); // now, not at the next mouse move
+}
+
+std::string
+clipboard_text()
+{
+    std::string text;
+    if (!OpenClipboard(nullptr)) return text;
+    if (HANDLE data = GetClipboardData(CF_UNICODETEXT))
+    {
+        if (auto const* w = static_cast<wchar_t const*>(GlobalLock(data)))
+        {
+            text = narrow(w, int(wcslen(w)));
+            GlobalUnlock(data);
+        }
+    }
+    CloseClipboard();
+    return text;
+}
+
+void
+set_clipboard_text(std::string_view utf8)
+{
+    auto const w = widen(utf8);
+    if (!OpenClipboard(nullptr)) return;
+    EmptyClipboard();
+    if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, (w.size() + 1) * sizeof(wchar_t)))
+    {
+        auto* dst = static_cast<wchar_t*>(GlobalLock(mem));
+        std::memcpy(dst, w.c_str(), (w.size() + 1) * sizeof(wchar_t));
+        GlobalUnlock(mem);
+        if (!SetClipboardData(CF_UNICODETEXT, mem))
+            GlobalFree(mem); // owned by the system on success
+    }
+    CloseClipboard();
 }
 
 int

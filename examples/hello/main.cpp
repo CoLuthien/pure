@@ -101,8 +101,23 @@ main(int argc, char* argv[])
     auto panel = pure::top_margin(
         20, pure::layer(pure::box(colors::panel, 8), pure::align_center_middle(panel_body)));
 
+    // Text input (Hangul via the IME); Enter adds the text as a chip label.
+    auto lyrics = pure::share(pure::text_box({}, {.size = 15}));
+    auto echo   = pure::share(pure::label("입력: ", {.size = 13}, colors::dim_text));
+    lyrics->set_placeholder("가사를 입력하세요 (Enter: 출력)");
+    lyrics->on_change = [&](std::string const& t) { echo->set_text("입력: " + t); };
+    lyrics->on_enter  = [&](std::string const& t) {
+        std::printf("enter: %s\n", t.c_str());
+        std::fflush(stdout);
+    };
+
+    auto input = pure::top_margin(
+        16,
+        pure::htile(pure::hold(lyrics),
+                    pure::left_margin(12, pure::hsize(220, pure::align_middle(pure::hold(echo))))));
+
     win.content(pure::layer(pure::box(colors::background),
-                            pure::margin({20, 20, 20, 20}, pure::vtile(buttons, panel))));
+                            pure::margin({20, 20, 20, 20}, pure::vtile(buttons, input, panel))));
 
     // Declared after app/win, so it stops (and joins) before they go away.
     std::jthread worker([&app, status](std::stop_token stop) {

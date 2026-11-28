@@ -4,9 +4,11 @@
 #include <pure/ui/input.hpp>
 #include <pure/core/native_handle.hpp>
 #include <pure/ui/point.hpp>
+#include <pure/ui/rect.hpp>
 
 #include <functional>
 #include <memory>
+#include <string>
 #include <string_view>
 
 namespace pure::host
@@ -33,6 +35,7 @@ public:
     virtual void on_scroll(point /*delta*/, point /*pos*/) {}
     virtual void on_key(key_info const& /*k*/) {}
     virtual void on_text(char32_t /*codepoint*/) {}
+    virtual void on_composition(composition_info const& /*info*/) {} // IME preedit; empty = ended
 };
 
 struct window_options
@@ -59,6 +62,13 @@ public:
     void                 request_redraw();
     void                 request_redraw_after(int milliseconds); // e.g. retry while minimized
 
+    // Text input: the input method (IME) is on only while text is edited, so
+    // it does not swallow keys meant as shortcuts. rea is the caret (or the
+    // text being composed), logical units: the IME places its windows there.
+    void enable_text_input(bool enable);
+    void text_input_area(rect const& area);
+    void cursor(cursor_type type);
+
     struct impl;
 
 private:
@@ -75,4 +85,8 @@ void stop_event_loop();
 // Any thread. Queues fn to run on the UI thread, in posting order, inside
 // run_event_loop(). The only thread-safe entry point into the UI.
 void post(std::function<void()> fn);
+
+// System clipboard, UTF-8 text (UI thread).
+std::string clipboard_text();
+void        set_clipboard_text(std::string_view utf8);
 } // namespace pure::host

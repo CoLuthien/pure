@@ -101,4 +101,20 @@ element::wants_focus() const
 {
     return false;
 }
+
+void
+element::begin_focus(context const&)
+{
+}
+
+void
+element::end_focus(context const&)
+{
+}
+
+bool
+element::composition(context const&, composition_info const&)
+{
+    return false;
+}
 } // namespace pure

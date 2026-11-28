@@ -11,6 +11,7 @@
 
 add_library(pure_ui SHARED
    src/app.cpp
+   src/clipboard.cpp
    src/window.cpp
    src/element/element.cpp
    src/element/view.cpp
@@ -21,6 +22,7 @@ add_library(pure_ui SHARED
    src/element/button.cpp
    src/element/box.cpp
    src/element/label.cpp
+   src/element/text_box.cpp
 )
 add_library(pure::ui ALIAS pure_ui)
 

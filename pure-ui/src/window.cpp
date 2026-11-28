@@ -86,6 +86,13 @@ struct window::impl : host::window_listener, view
         frame_requested = true;
         redraw();
     }
+    void refresh_after(double seconds) override
+    {
+        native.request_redraw_after(std::max(1, int(seconds * 1000.0 + 0.5)));
+    }
+    void text_input(bool enable) override { native.enable_text_input(enable); }
+    void text_input_area(rect const& caret) override { native.text_input_area(caret); }
+    void cursor(cursor_type type) override { native.cursor(type); }
 
     // While painting, requests are only noted: on_paint decides how to
     // schedule the next frame (it must not spin while nothing can be shown).
@@ -201,6 +208,11 @@ struct window::impl : host::window_listener, view
     void on_text(char32_t codepoint) override
     {
         dispatch([&](context const& ctx, element& root) { root.text(ctx, {codepoint, 0}); });
+    }
+
+    void on_composition(composition_info const& info) override
+    {
+        dispatch([&](context const& ctx, element& root) { root.composition(ctx, info); });
     }
 
     // ------------------------------------------------------------------ state

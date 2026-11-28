@@ -67,6 +67,33 @@ native_window::request_redraw_after(int /*milliseconds*/)
     request_redraw(); // TODO: a timer
 }
 
+// TODO: IME (XIM / text-input-v3), cursors, clipboard
+void
+native_window::enable_text_input(bool)
+{
+}
+
+void
+native_window::text_input_area(rect const&)
+{
+}
+
+void
+native_window::cursor(cursor_type)
+{
+}
+
+std::string
+clipboard_text()
+{
+    return {};
+}
+
+void
+set_clipboard_text(std::string_view)
+{
+}
+
 int
 run_event_loop()
 {

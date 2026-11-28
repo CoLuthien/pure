@@ -63,6 +63,18 @@ text_layout::metrics() const
     return _impl->shaped.metrics();
 }
 
+float
+text_layout::caret_x(std::size_t byte_offset) const
+{
+    return _impl->shaped.caret_x(byte_offset);
+}
+
+std::size_t
+text_layout::hit(float x) const
+{
+    return _impl->shaped.hit(x);
+}
+
 text_layout::impl const&
 text_layout::get_impl() const
 {

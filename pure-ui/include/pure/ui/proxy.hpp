@@ -31,6 +31,9 @@ public:
     bool cursor(context const& ctx, point p, cursor_tracking status) override;
     bool scroll(context const& ctx, point dir, point p) override;
     bool wants_focus() const override;
+    void begin_focus(context const& ctx) override;
+    void end_focus(context const& ctx) override;
+    bool composition(context const& ctx, composition_info const& info) override;
 
     // Subject
 

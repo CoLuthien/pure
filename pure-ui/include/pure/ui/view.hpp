@@ -1,6 +1,7 @@
 #pragma once
 
 #include <pure/ui/export.hpp>
+#include <pure/ui/input.hpp>
 #include <pure/ui/rect.hpp>
 
 namespace pure
@@ -27,6 +28,15 @@ public:
 
     // Draw again on the next display frame (animation).
     virtual void request_frame() { refresh(); }
+
+    // Redraw after a delay (e.g. a blinking caret), without animating.
+    virtual void refresh_after(double /*seconds*/) {}
+
+    // Text editing support: turn the input method on while text is edited,
+    // tell it where the caret is (logical units), set the mouse cursor.
+    virtual void text_input(bool /*enable*/) {}
+    virtual void text_input_area(rect const& /*caret*/) {}
+    virtual void cursor(cursor_type /*type*/) {}
 
     // All live views (UI thread).
     static void refresh_all();

@@ -42,6 +42,11 @@ public:
     std::vector<glyph_run> const& runs() const;
     bool                          empty() const;
 
+    // Caret: x of a byte offset in the text (offsets inside a cluster, e.g. a
+    // ligature, map to the cluster's start), and the caret offset nearest to x.
+    float       caret_x(std::size_t byte_offset) const;
+    std::size_t hit(float x) const;
+
 private:
     struct data;
     std::shared_ptr<data const> _data;

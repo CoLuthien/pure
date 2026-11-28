@@ -27,6 +27,11 @@ public:
     float              width() const { return metrics().width; }
     bool               empty() const { return text().empty(); }
 
+    // Caret positions, for editing: the x (from the text's left end) of a
+    // byte offset into text(), and the caret byte offset nearest to x.
+    float       caret_x(std::size_t byte_offset) const;
+    std::size_t hit(float x) const;
+
     struct impl;
     impl const& get_impl() const; // internal
 

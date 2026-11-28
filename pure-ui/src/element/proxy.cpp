@@ -94,4 +94,22 @@ proxy_base::wants_focus() const
 {
     return subject().wants_focus();
 }
+
+void
+proxy_base::begin_focus(context const& ctx)
+{
+    subject().begin_focus(subject_context(ctx));
+}
+
+void
+proxy_base::end_focus(context const& ctx)
+{
+    subject().end_focus(subject_context(ctx));
+}
+
+bool
+proxy_base::composition(context const& ctx, composition_info const& info)
+{
+    return subject().composition(subject_context(ctx), info);
+}
 } // namespace pure

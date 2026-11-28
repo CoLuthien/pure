@@ -72,6 +72,8 @@ public:
     bool cursor(context const& ctx, point p, cursor_tracking status) override;
     bool scroll(context const& ctx, point dir, point p) override;
     bool wants_focus() const override;
+    void end_focus(context const& ctx) override; // passes it on to the focused child
+    bool composition(context const& ctx, composition_info const& info) override;
 
     int focus_index() const; // -1: none
 
@@ -88,6 +90,7 @@ protected:
 
 private:
     hit_info find(context const& ctx, std::weak_ptr<element> const& tracked) const;
+    void     set_focus(context const& ctx, hit_info const& to); // to.element null: none
 
     std::vector<element_ptr> _children;
     std::weak_ptr<element>   _click_tracking;

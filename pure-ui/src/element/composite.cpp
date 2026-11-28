@@ -150,9 +150,11 @@ composite_base::click(context const& ctx, mouse_button btn)
     if (btn.down)
     {
         auto const hit = hit_element(ctx, btn.pos, true);
-        if (!hit.element) return false;
 
-        if (hit.element->wants_focus()) _focus = hit.element;
+        // The focus moves to the clicked child if it takes focus, and away
+        // from the focused one otherwise (clicking elsewhere blurs a text box).
+        set_focus(ctx, hit.element && hit.element->wants_focus() ? hit : hit_info{});
+        if (!hit.element) return false;
 
         context ectx{ctx, hit.element.get(), hit.bounds};
         if (hit.element->click(ectx, btn))
@@ -188,6 +190,39 @@ composite_base::key(context const& ctx, key_info k)
     if (!hit.element) return false;
     context ectx{ctx, hit.element.get(), hit.bounds};
     return hit.element->key(ectx, k);
+}
+
+bool
+composite_base::composition(context const& ctx, composition_info const& info)
+{
+    auto const hit = find(ctx, _focus);
+    if (!hit.element) return false;
+    context ectx{ctx, hit.element.get(), hit.bounds};
+    return hit.element->composition(ectx, info);
+}
+
+void
+composite_base::set_focus(context const& ctx, hit_info const& to)
+{
+    auto const from = find(ctx, _focus);
+    if (from.element == to.element) return;
+    _focus = to.element;
+    if (from.element)
+    {
+        context ectx{ctx, from.element.get(), from.bounds};
+        from.element->end_focus(ectx);
+    }
+    if (to.element)
+    {
+        context ectx{ctx, to.element.get(), to.bounds};
+        to.element->begin_focus(ectx);
+    }
+}
+
+void
+composite_base::end_focus(context const& ctx)
+{
+    set_focus(ctx, {});
 }
 
 bool

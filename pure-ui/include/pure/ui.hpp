@@ -12,6 +12,7 @@
 #include <pure/ui/version.hpp>
 
 #include <pure/ui/canvas.hpp>
+#include <pure/ui/clipboard.hpp>
 #include <pure/ui/path.hpp>
 #include <pure/ui/text_layout.hpp>
 
@@ -26,6 +27,7 @@
 #include <pure/ui/margin.hpp>
 #include <pure/ui/proxy.hpp>
 #include <pure/ui/size.hpp>
+#include <pure/ui/text_box.hpp>
 #include <pure/ui/tile.hpp>
 
 #include <pure/ui/app.hpp>

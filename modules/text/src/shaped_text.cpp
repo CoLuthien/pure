@@ -1,5 +1,8 @@
 #include <pure/text/shaped_text.hpp>
 
+#include <algorithm>
+#include <cmath>
+
 #include "face_impl.hpp"
 
 namespace pure
@@ -67,6 +70,15 @@ struct shaped_text::data
     pure::font             font;
     float                  width = 0.0f;
     std::vector<glyph_run> runs;
+
+    // caret stops: cluster start (byte offset) -> pen x, sorted by offset,
+    // ending with {text size, width}
+    struct stop
+    {
+        std::size_t offset;
+        float       x;
+    };
+    std::vector<stop> stops;
 };
 
 shaped_text::shaped_text() : _data{std::make_shared<data>()}
@@ -135,6 +147,8 @@ shaped_text::shaped_text(pure::font const& f, std::string_view utf8)
         run.glyphs.reserve(count);
         for (unsigned g = 0; g < count; ++g)
         {
+            if (d->stops.empty() || d->stops.back().offset != info[g].cluster)
+                d->stops.push_back({info[g].cluster, pen});
             run.glyphs.push_back({info[g].codepoint,                    // glyph index after shaping
                                   pen + float(pos[g].x_offset) * scale, //
                                   -float(pos[g].y_offset) * scale});    // HarfBuzz y is up
@@ -146,7 +160,11 @@ shaped_text::shaped_text(pure::font const& f, std::string_view utf8)
     hb_buffer_destroy(buf);
 
     d->width = pen;
-    _data    = std::move(d);
+    std::sort(d->stops.begin(), d->stops.end(), [](auto const& a, auto const& b) {
+        return a.offset < b.offset;
+    });
+    d->stops.push_back({utf8.size(), pen});
+    _data = std::move(d);
 }
 
 pure::font const&
@@ -181,5 +199,40 @@ bool
 shaped_text::empty() const
 {
     return _data->runs.empty();
+}
+} // namespace pure
+
+namespace pure
+{
+float
+shaped_text::caret_x(std::size_t byte_offset) const
+{
+    auto const& stops = _data->stops;
+    if (stops.empty()) return 0.0f;
+    // the last stop at or before the offset
+    auto it =
+        std::upper_bound(stops.begin(), stops.end(), byte_offset, [](std::size_t o, auto const& s) {
+            return o < s.offset;
+        });
+    return it == stops.begin() ? stops.front().x : std::prev(it)->x;
+}
+
+std::size_t
+shaped_text::hit(float x) const
+{
+    auto const& stops = _data->stops;
+    if (stops.empty()) return 0;
+    std::size_t best      = stops.front().offset;
+    float       best_dist = std::abs(stops.front().x - x);
+    for (auto const& s : stops)
+    {
+        float const d = std::abs(s.x - x);
+        if (d < best_dist)
+        {
+            best      = s.offset;
+            best_dist = d;
+        }
+    }
+    return best;
 }
 } // namespace pure

@@ -56,7 +56,14 @@ public:
     virtual bool text(context const& ctx, text_info info);
     virtual bool cursor(context const& ctx, point p, cursor_tracking status);
     virtual bool scroll(context const& ctx, point dir, point p);
+
+    // Focus: key, text and composition events go to the focused element. A
+    // click moves the focus to the clicked element if it wants_focus(), and
+    // away from the previous one (begin_focus / end_focus tell them).
     virtual bool wants_focus() const;
+    virtual void begin_focus(context const& ctx);
+    virtual void end_focus(context const& ctx);
+    virtual bool composition(context const& ctx, composition_info const& info); // IME preedit
 };
 
 using element_ptr       = std::shared_ptr<element>;
