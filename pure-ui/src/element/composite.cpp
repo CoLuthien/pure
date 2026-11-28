@@ -220,6 +220,24 @@ composite_base::set_focus(context const& ctx, hit_info const& to)
 }
 
 bool
+composite_base::focus_to(context const& ctx, element const& target)
+{
+    for (std::size_t ix = 0; ix < _children.size(); ++ix)
+    {
+        auto const& e = _children[ix];
+        rect const  b = bounds_of(ctx, ix);
+        context     ectx{ctx, e.get(), b};
+        bool const  self = e.get() == &target;
+        if (self ? !e->wants_focus() : !e->focus_to(ectx, target))
+            continue; // inner focus set by now
+        set_focus(ctx, {e, b, int(ix)});
+        if (self) e->focus_step(ectx, false); // a container: its first focusable element
+        return true;
+    }
+    return false;
+}
+
+bool
 composite_base::focus_step(context const& ctx, bool back)
 {
     // first within the focused child (a nested composite)

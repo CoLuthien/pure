@@ -48,6 +48,10 @@ public:
     void on_frame(std::function<bool(frame_info const&)> f);
     void animate(); // request the next frame (e.g. after on_frame went idle)
 
+    // Keyboard focus from the program (see view::focus).
+    bool focus(element const& e);
+    void clear_focus();
+
     // What elements see of this window (ctx.view): popups, dialogs, redraws.
     pure::view& get_view();
 

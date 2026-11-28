@@ -66,6 +66,12 @@ public:
     }
     virtual void close_popup(element const& /*popup*/) {}
 
+    // Keyboard focus from the program (e.g. Ctrl+F to a find box): moves it to
+    // element wherever it is in the content (or in the open dialog), if it
+    // wants focus. Returns false if not found.
+    virtual bool focus(element const& /*e*/) { return false; }
+    virtual void clear_focus() {}
+
     // The OS window (HWND, X11 window, wl_surface), for OS features pure
     // does not cover. 0 if there is none (e.g. a test view).
     virtual std::uintptr_t native_handle() const { return 0; }

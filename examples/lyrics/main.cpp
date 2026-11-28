@@ -82,8 +82,9 @@ main(int argc, char* argv[])
     editor->min_rows          = 8;
     editor->show_line_numbers = true;
 
-    auto info    = pure::share(pure::label(stats(initial), {.size = 12}, colors::dim));
-    auto applied = pure::share(pure::label("Ctrl+Enter: 적용", {.size = 12}, colors::dim));
+    auto info = pure::share(pure::label(stats(initial), {.size = 12}, colors::dim));
+    auto applied =
+        pure::share(pure::label("Ctrl+F: 찾기   Ctrl+Enter: 적용", {.size = 12}, colors::dim));
 
     // find bar
     auto find_box    = pure::share(pure::text_box({}, {.size = 13}));
@@ -150,5 +151,19 @@ main(int argc, char* argv[])
             pure::vsize(18,
                         pure::htile(pure::hold(info), pure::align_right(pure::hold(applied))))));
     win.content(pure::layer(pure::box(colors::background), pure::margin({20, 20, 20, 20}, body)));
+
+    // Ctrl+F: to the find box (its text selected, to type over); Escape: back
+    win.on_key([&](pure::key_info const& k) {
+        if (k.action == pure::key_action::release) return false;
+        if (k.key == pure::key_code('F') && (k.modifiers & pure::mod_control))
+        {
+            win.focus(*find_box);
+            find_box->select_all();
+            return true;
+        }
+        if (k.key == pure::key_code::escape) return win.focus(*editor);
+        return false;
+    });
+    win.focus(*editor); // start typing right away
     return app.run();
 }

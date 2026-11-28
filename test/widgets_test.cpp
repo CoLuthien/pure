@@ -193,6 +193,24 @@ widgets_tests()
         PURE_CHECK(!row.focus_step(ctx, false) && focused() == 0); // off the end (the window wraps)
         PURE_CHECK(row.focus_step(ctx, true) && focused() == 3);   // Shift+Tab from the end
         PURE_CHECK(row.focus_step(ctx, true) && focused() == 2);
+
+        // focus from the program: straight to an element, nested or not
+        PURE_CHECK(row.focus_to(ctx, *c) && focused() == 3);
+        PURE_CHECK(row.focus_to(ctx, *b) && focused() == 2 &&
+                   !c->focused); // end_focus on the old one
+        PURE_CHECK(row.focus_to(ctx, *a) && focused() == 1 &&
+                   !b->focused); // out of the nested tile
+        auto stranger = share(focus_probe{9});
+        PURE_CHECK(!row.focus_to(ctx, *stranger) && focused() == 1); // not in the tree: unchanged
+        row.end_focus(ctx);
+        PURE_CHECK(focused() == 0);
+
+        // inside a scroller (a proxy), and a text box
+        auto    tb  = share(text_box());
+        auto    col = vtile(hold(a), scroller(hold(tb)));
+        context cctx{v, rec.get_canvas(), &col, {0, 0, 300, 200}};
+        col.layout(cctx);
+        PURE_CHECK(col.focus_to(cctx, *tb) && tb->is_focused() && !a->focused);
     }
 
     // ---------------------------------------------------------------- modal dialog

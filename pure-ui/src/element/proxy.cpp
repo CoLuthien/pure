@@ -108,6 +108,14 @@ proxy_base::end_focus(context const& ctx)
 }
 
 bool
+proxy_base::focus_to(context const& ctx, element const& target)
+{
+    // the subject itself: the parent focuses this proxy, which passes begin_focus on
+    if (&subject() == &target) return target.wants_focus();
+    return subject().focus_to(subject_context(ctx), target);
+}
+
+bool
 proxy_base::focus_step(context const& ctx, bool back)
 {
     return subject().focus_step(subject_context(ctx), back);

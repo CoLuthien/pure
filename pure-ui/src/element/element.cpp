@@ -123,4 +123,10 @@ element::focus_step(context const&, bool)
 {
     return false;
 }
+
+bool
+element::focus_to(context const&, element const&)
+{
+    return false; // a leaf: its parent compares it with the target
+}
 } // namespace pure

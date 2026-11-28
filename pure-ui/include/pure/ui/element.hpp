@@ -70,6 +70,11 @@ public:
     // runs off the end (the focus is then cleared here, so the next step
     // starts over). Composites and proxies implement it; leaves need not.
     virtual bool focus_step(context const& ctx, bool back);
+
+    // Moves the focus to 	arget if it is inside this element (and wants
+    // focus); returns false if it is not found here. Composites and proxies
+    // implement it; see view::focus.
+    virtual bool focus_to(context const& ctx, element const& target);
 };
 
 using element_ptr       = std::shared_ptr<element>;

@@ -98,6 +98,22 @@ struct window::impl : host::window_listener, view
     rect           bounds() const override { return logical_bounds(); }
     std::uintptr_t native_handle() const override { return native.handle().window; }
 
+    bool focus(element const& e) override
+    {
+        bool found  = false;
+        auto try_in = [&](context const& ctx, element& root) { found = root.focus_to(ctx, e); };
+        if (auto p = top_interactive(); p && p->kind == popup_kind::modal)
+            dispatch_popup(*p, try_in); // a dialog: only inside it
+        else
+            dispatch(try_in);
+        if (found) redraw();
+        return found;
+    }
+
+    void clear_focus() override
+    {
+        dispatch([&](context const& ctx, element& root) { root.end_focus(ctx); });
+    }
     // ------------------------------------------------------------------ popups
 
     struct popup
@@ -520,6 +536,18 @@ void
 window::animate()
 {
     _impl->request_frame();
+}
+
+bool
+window::focus(element const& e)
+{
+    return _impl->focus(e);
+}
+
+void
+window::clear_focus()
+{
+    _impl->clear_focus();
 }
 
 view&
