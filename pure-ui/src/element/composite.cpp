@@ -219,6 +219,35 @@ composite_base::set_focus(context const& ctx, hit_info const& to)
     }
 }
 
+bool
+composite_base::focus_step(context const& ctx, bool back)
+{
+    // first within the focused child (a nested composite)
+    int ix = focus_index();
+    if (ix >= 0)
+    {
+        auto const& e = _children[std::size_t(ix)];
+        context     ectx{ctx, e.get(), bounds_of(ctx, std::size_t(ix))};
+        if (e->focus_step(ectx, back)) return true;
+    }
+
+    // then the next focusable child
+    int const n = static_cast<int>(_children.size());
+    for (int j = ix < 0 ? (back ? n - 1 : 0) : ix + (back ? -1 : 1); j >= 0 && j < n;
+         j += back ? -1 : 1)
+    {
+        auto const& e = _children[std::size_t(j)];
+        if (!e->wants_focus()) continue;
+        hit_info const to{e, bounds_of(ctx, std::size_t(j)), j};
+        set_focus(ctx, to);
+        context ectx{ctx, e.get(), to.bounds};
+        e->focus_step(ectx, back); // a container focuses its first (last) focusable child
+        return true;
+    }
+    set_focus(ctx, {}); // off the end
+    return false;
+}
+
 void
 composite_base::end_focus(context const& ctx)
 {

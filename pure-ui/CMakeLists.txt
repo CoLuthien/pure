@@ -25,6 +25,10 @@ add_library(pure_ui SHARED
    src/element/text_box.cpp
    src/element/scroller.cpp
    src/element/image_view.cpp
+   src/element/slider.cpp
+   src/element/menu.cpp
+   src/element/tooltip.cpp
+   src/element/waveform.cpp
 )
 add_library(pure::ui ALIAS pure_ui)
 

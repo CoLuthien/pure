@@ -4,8 +4,13 @@
 #include <pure/ui/input.hpp>
 #include <pure/ui/rect.hpp>
 
+#include <memory>
+
 namespace pure
 {
+class element;
+using element_ptr = std::shared_ptr<element>;
+
 // What elements see of the window that hosts them (pure::window implements
 // it). Lets an element ask to be redrawn, e.g. a button changing state.
 //
@@ -37,6 +42,19 @@ public:
     virtual void text_input(bool /*enable*/) {}
     virtual void text_input_area(rect const& /*caret*/) {}
     virtual void cursor(cursor_type /*type*/) {}
+
+    // Popups: elements drawn above the content (menus, tooltips), at bounds
+    // in window coordinates (moved inside the window if they stick out).
+    // An interactive popup takes the input over its area, keys, and closes
+    // (with any other interactive popup) on a click outside it or Escape; a
+    // passive one (tooltip) only shows and closes on any click.
+    virtual void open_popup(element_ptr /*popup*/,
+                            rect const& /*bounds*/,
+                            bool /*interactive*/ = true)
+    {
+    }
+    virtual void close_popup(element const& /*popup*/) {}
+    virtual rect bounds() const { return {}; } // the whole view, logical units
 
     // All live views (UI thread).
     static void refresh_all();

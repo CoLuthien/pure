@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <optional>
+#include <vector>
 #include <utility>
 
 namespace pure
@@ -93,7 +95,83 @@ struct window::impl : host::window_listener, view
     void text_input(bool enable) override { native.enable_text_input(enable); }
     void text_input_area(rect const& caret) override { native.text_input_area(caret); }
     void cursor(cursor_type type) override { native.cursor(type); }
+    rect bounds() const override { return logical_bounds(); }
 
+    // ------------------------------------------------------------------ popups
+
+    struct popup
+    {
+        element_ptr e;
+        rect        bounds;
+        bool        interactive;
+    };
+
+    void open_popup(element_ptr e, rect const& b, bool interactive) override
+    {
+        if (!e) return;
+        close_popup(*e);
+        // keep it inside the window
+        rect const w = logical_bounds();
+        rect       r = b;
+        if (r.right > w.right) r = r.move({w.right - r.right, 0});
+        if (r.bottom > w.bottom) r = r.move({0, w.bottom - r.bottom});
+        if (r.left < w.left) r = r.move({w.left - r.left, 0});
+        if (r.top < w.top) r = r.move({0, w.top - r.top});
+        popups.push_back({e, r, interactive});
+        context ctx{*this, surface.get_canvas(), e.get(), r};
+        e->layout(ctx);
+        redraw();
+    }
+
+    void close_popup(element const& e) override
+    {
+        auto const n = popups.size();
+        std::erase_if(popups, [&](popup const& p) { return p.e.get() == &e; });
+        if (popups.size() != n) redraw();
+    }
+
+    void close_popups(bool interactive)
+    {
+        auto const n = popups.size();
+        std::erase_if(popups, [&](popup const& p) { return p.interactive == interactive; });
+        if (popups.size() != n) redraw();
+    }
+
+    bool any_interactive() const
+    {
+        return std::any_of(
+            popups.begin(), popups.end(), [](popup const& p) { return p.interactive; });
+    }
+
+    // the topmost interactive popup under p (a copy: handlers may close it)
+    std::optional<popup> popup_at(point p) const
+    {
+        for (auto it = popups.rbegin(); it != popups.rend(); ++it)
+            if (it->interactive && it->bounds.includes(p)) return *it;
+        return std::nullopt;
+    }
+
+    std::optional<popup> find_popup(element_ptr const& e) const
+    {
+        for (auto const& p : popups)
+            if (p.e == e) return p;
+        return std::nullopt;
+    }
+
+    std::optional<popup> top_interactive() const
+    {
+        for (auto it = popups.rbegin(); it != popups.rend(); ++it)
+            if (it->interactive) return *it;
+        return std::nullopt;
+    }
+
+    template <typename F>
+    void dispatch_popup(popup const& p, F&& f)
+    {
+        element_ptr const keep = p.e;
+        context           ctx{*this, surface.get_canvas(), keep.get(), p.bounds};
+        f(ctx, *keep);
+    }
     // While painting, requests are only noted: on_paint decides how to
     // schedule the next frame (it must not spin while nothing can be shown).
     void redraw()
@@ -108,6 +186,7 @@ struct window::impl : host::window_listener, view
 
     void on_resize(extent size_px) override
     {
+        popups.clear(); // their places no longer fit
         surface.resize(size_px);
         layout_dirty = true;
         native.request_redraw();
@@ -140,6 +219,12 @@ struct window::impl : host::window_listener, view
             auto ctx = root_context(cnv);
             ensure_layout(ctx);
             content->draw(ctx);
+            auto const shown = popups; // drawing may open or close some
+            for (auto const& p : shown)
+            {
+                context pctx{*this, cnv, p.e.get(), p.bounds};
+                p.e->draw(pctx);
+            }
         });
         ++frame.index;
         painting = false;
@@ -168,12 +253,85 @@ struct window::impl : host::window_listener, view
     {
         dragging    = btn.down;
         drag_button = btn;
+        if (btn.down)
+        {
+            close_popups(false); // tooltips
+            press_popup.reset();
+            if (auto p = popup_at(btn.pos))
+            {
+                press_popup = p->e;
+                dispatch_popup(*p, [&](context const& ctx, element& e) { e.click(ctx, btn); });
+                return;
+            }
+            if (any_interactive()) // a click outside closes menus and does nothing else
+            {
+                close_popups(true);
+                swallow_release = true;
+                return;
+            }
+        }
+        else
+        {
+            if (swallow_release)
+            {
+                swallow_release = false;
+                return;
+            }
+            if (auto target = press_popup.lock())
+            {
+                press_popup.reset();
+                if (auto p = find_popup(target))
+                    dispatch_popup(*p, [&](context const& ctx, element& e) { e.click(ctx, btn); });
+                return;
+            }
+        }
         dispatch([&](context const& ctx, element& root) { root.click(ctx, btn); });
     }
 
     void on_cursor(point p) override
     {
         cursor_pos = p;
+        if (dragging)
+        {
+            if (swallow_release) return;
+            if (auto target = press_popup.lock())
+            {
+                if (auto pp = find_popup(target))
+                {
+                    auto btn = drag_button;
+                    btn.pos  = p;
+                    dispatch_popup(*pp, [&](context const& ctx, element& e) { e.drag(ctx, btn); });
+                }
+                return;
+            }
+        }
+        else
+        {
+            // hover goes to the popup under the mouse, or to the content
+            auto const over = popup_at(p);
+            auto const prev = hover_popup.lock();
+            if (prev && (!over || over->e != prev))
+                if (auto pp = find_popup(prev))
+                    dispatch_popup(*pp, [&](context const& ctx, element& e) {
+                        e.cursor(ctx, p, cursor_tracking::leaving);
+                    });
+            hover_popup.reset();
+            if (over)
+            {
+                if (!prev) // leaving the content
+                    dispatch([&](context const& ctx, element& root) {
+                        root.cursor(ctx, p, cursor_tracking::leaving);
+                    });
+                hover_popup = over->e;
+                dispatch_popup(*over, [&](context const& ctx, element& e) {
+                    e.cursor(ctx,
+                             p,
+                             prev == over->e ? cursor_tracking::hovering
+                                             : cursor_tracking::entering);
+                });
+                return;
+            }
+        }
         dispatch([&](context const& ctx, element& root) {
             if (dragging)
             {
@@ -190,6 +348,7 @@ struct window::impl : host::window_listener, view
 
     void on_mouse_leave() override
     {
+        close_popups(false);
         dispatch([&](context const& ctx, element& root) {
             root.cursor(ctx, cursor_pos, cursor_tracking::leaving);
         });
@@ -197,16 +356,43 @@ struct window::impl : host::window_listener, view
 
     void on_scroll(point delta, point p) override
     {
+        close_popups(false);
+        if (auto pp = popup_at(p))
+        {
+            dispatch_popup(*pp, [&](context const& ctx, element& e) { e.scroll(ctx, delta, p); });
+            return;
+        }
+        close_popups(true);
         dispatch([&](context const& ctx, element& root) { root.scroll(ctx, delta, p); });
     }
 
     void on_key(key_info const& k) override
     {
-        dispatch([&](context const& ctx, element& root) { root.key(ctx, k); });
+        if (auto p = top_interactive()) // menus own the keyboard while open
+        {
+            bool handled = false;
+            dispatch_popup(*p, [&](context const& ctx, element& e) { handled = e.key(ctx, k); });
+            if (!handled && k.key == key_code::escape && k.action == key_action::press)
+                close_popup(*p->e);
+            return;
+        }
+        close_popups(false);
+        bool handled = false;
+        dispatch([&](context const& ctx, element& root) { handled = root.key(ctx, k); });
+
+        // Tab / Shift+Tab: next / previous focusable element (wrapping around)
+        if (!handled && k.key == key_code::tab && k.action != key_action::release)
+        {
+            bool const back = (k.modifiers & mod_shift) != 0;
+            dispatch([&](context const& ctx, element& root) {
+                if (!root.focus_step(ctx, back)) root.focus_step(ctx, back);
+            });
+        }
     }
 
     void on_text(char32_t codepoint) override
     {
+        if (any_interactive()) return;
         dispatch([&](context const& ctx, element& root) { root.text(ctx, {codepoint, 0}); });
     }
 
@@ -234,6 +420,10 @@ struct window::impl : host::window_listener, view
     bool         dragging     = false;
     mouse_button drag_button;
     point        cursor_pos;
+
+    std::vector<popup>     popups; // bottom to top
+    std::weak_ptr<element> press_popup, hover_popup;
+    bool                   swallow_release = false;
 };
 
 window::window(app& a, std::string_view title, extent size)

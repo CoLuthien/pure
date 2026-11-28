@@ -28,9 +28,13 @@
 #include <pure/ui/layer.hpp>
 #include <pure/ui/margin.hpp>
 #include <pure/ui/proxy.hpp>
+#include <pure/ui/menu.hpp>
 #include <pure/ui/scroller.hpp>
+#include <pure/ui/slider.hpp>
 #include <pure/ui/size.hpp>
 #include <pure/ui/text_box.hpp>
+#include <pure/ui/tooltip.hpp>
+#include <pure/ui/waveform.hpp>
 #include <pure/ui/tile.hpp>
 
 #include <pure/ui/app.hpp>

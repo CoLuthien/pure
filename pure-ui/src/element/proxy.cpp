@@ -108,6 +108,12 @@ proxy_base::end_focus(context const& ctx)
 }
 
 bool
+proxy_base::focus_step(context const& ctx, bool back)
+{
+    return subject().focus_step(subject_context(ctx), back);
+}
+
+bool
 proxy_base::composition(context const& ctx, composition_info const& info)
 {
     return subject().composition(subject_context(ctx), info);

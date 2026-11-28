@@ -64,6 +64,12 @@ public:
     virtual void begin_focus(context const& ctx);
     virtual void end_focus(context const& ctx);
     virtual bool composition(context const& ctx, composition_info const& info); // IME preedit
+
+    // Keyboard focus traversal (Tab): move the focus to the next (or, back,
+    // the previous) focusable element inside this one. Returns false when it
+    // runs off the end (the focus is then cleared here, so the next step
+    // starts over). Composites and proxies implement it; leaves need not.
+    virtual bool focus_step(context const& ctx, bool back);
 };
 
 using element_ptr       = std::shared_ptr<element>;

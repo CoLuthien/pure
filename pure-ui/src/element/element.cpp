@@ -117,4 +117,10 @@ element::composition(context const&, composition_info const&)
 {
     return false;
 }
+
+bool
+element::focus_step(context const&, bool)
+{
+    return false;
+}
 } // namespace pure

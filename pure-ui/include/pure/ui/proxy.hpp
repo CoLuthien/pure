@@ -34,6 +34,7 @@ public:
     void begin_focus(context const& ctx) override;
     void end_focus(context const& ctx) override;
     bool composition(context const& ctx, composition_info const& info) override;
+    bool focus_step(context const& ctx, bool back) override;
 
     // Subject
 

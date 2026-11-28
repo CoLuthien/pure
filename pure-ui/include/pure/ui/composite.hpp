@@ -74,6 +74,7 @@ public:
     bool wants_focus() const override;
     void end_focus(context const& ctx) override; // passes it on to the focused child
     bool composition(context const& ctx, composition_info const& info) override;
+    bool focus_step(context const& ctx, bool back) override;
 
     int focus_index() const; // -1: none
 
