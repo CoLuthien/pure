@@ -1,5 +1,7 @@
 #include <pure/host/native_window.hpp>
 
+#include "../post_queue.hpp"
+
 #include <wayland-client.h>
 
 #include <stdexcept>
@@ -68,5 +70,28 @@ run_event_loop()
 void
 stop_event_loop()
 {
+}
+
+// TODO: wake the loop with an eventfd polled next to the wl_display fd.
+namespace
+{
+post_queue posted;
+}
+
+void
+init_event_loop()
+{
+}
+
+void
+shutdown_event_loop()
+{
+    posted.clear();
+}
+
+void
+post(std::function<void()> fn)
+{
+    posted.push(std::move(fn));
 }
 } // namespace pure::host

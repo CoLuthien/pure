@@ -1,5 +1,6 @@
 set(PURE_HOST_SOURCES_win32
    src/win32/native_window.cpp
+   src/win32/dispatcher.cpp
 )
 
 set(PURE_HOST_SOURCES_x11

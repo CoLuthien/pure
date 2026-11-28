@@ -16,7 +16,7 @@ struct window::impl : host::window_listener, view
 {
     impl(app& a, std::string_view title, extent size)
         : owner{a}, native{{title, size}, *this},
-          surface{app_access::get(a).device, native.handle(), native.size(), native.scale()}
+          surface{app_access::get(a).device(), native.handle(), native.size(), native.scale()}
     {
         native.show();
     }

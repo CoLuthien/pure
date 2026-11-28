@@ -5,6 +5,7 @@
 #include <pure/core/native_handle.hpp>
 #include <pure/ui/point.hpp>
 
+#include <functional>
 #include <memory>
 #include <string_view>
 
@@ -63,6 +64,14 @@ private:
     std::unique_ptr<impl> _impl;
 };
 
+// The event loop runs on the UI thread: the thread that called
+// init_event_loop() and owns the windows. All UI work happens there.
+void init_event_loop();     // UI thread, before post() is used
+void shutdown_event_loop(); // UI thread; later posts are dropped
 int  run_event_loop();
 void stop_event_loop();
+
+// Any thread. Queues fn to run on the UI thread, in posting order, inside
+// run_event_loop(). The only thread-safe entry point into the UI.
+void post(std::function<void()> fn);
 } // namespace pure::host

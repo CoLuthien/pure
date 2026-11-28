@@ -1,5 +1,7 @@
 #include <pure/host/native_window.hpp>
 
+#include "../post_queue.hpp"
+
 #include <xcb/xcb.h>
 
 namespace pure::host
@@ -97,5 +99,29 @@ void
 stop_event_loop()
 {
     running = false;
+}
+
+// TODO: wake the loop with an eventfd polled next to the xcb connection fd,
+//       and run post_queue there (see win32/dispatcher.cpp).
+namespace
+{
+post_queue posted;
+}
+
+void
+init_event_loop()
+{
+}
+
+void
+shutdown_event_loop()
+{
+    posted.clear();
+}
+
+void
+post(std::function<void()> fn)
+{
+    posted.push(std::move(fn));
 }
 } // namespace pure::host
