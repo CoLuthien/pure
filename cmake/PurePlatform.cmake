@@ -62,4 +62,16 @@ else()
    message(FATAL_ERROR "pure: unknown window system '${PURE_WINDOW_SYSTEM}'")
 endif()
 
+# Linux: file dialogs through the desktop portal (D-Bus). Without libdbus
+# they fall back to zenity / kdialog, which message boxes always use.
+if (PURE_WINDOW_SYSTEM MATCHES "^(x11|wayland)$")
+   pkg_check_modules(PURE_DBUS IMPORTED_TARGET dbus-1)
+   if (PURE_DBUS_FOUND)
+      target_compile_definitions(pure_platform INTERFACE PURE_HAVE_DBUS)
+      target_link_libraries(pure_platform INTERFACE PkgConfig::PURE_DBUS)
+   else()
+      message(STATUS "pure: libdbus-1 not found, file dialogs will use zenity / kdialog")
+   endif()
+endif()
+
 target_compile_definitions(pure_platform INTERFACE ${PURE_VK_PLATFORM_DEFINE})

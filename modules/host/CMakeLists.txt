@@ -32,6 +32,7 @@ if (PURE_WINDOW_SYSTEM STREQUAL "wayland")
       staging/fractional-scale/fractional-scale-v1.xml
       staging/cursor-shape/cursor-shape-v1.xml
       unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
+      unstable/xdg-foreign/xdg-foreign-unstable-v2.xml   # a parent for the portal's dialogs
       unstable/text-input/text-input-unstable-v3.xml
    )
    set(out_dir "${CMAKE_CURRENT_BINARY_DIR}/wayland-protocols")

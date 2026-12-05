@@ -19,6 +19,7 @@
 
 #include "../post_queue.hpp"
 #include "../unix/common.hpp"
+#include "../unix/modal.hpp"
 
 #include <xcb/xcb.h>
 // xkb.h has a struct member named "explicit".
@@ -144,6 +145,7 @@ struct connection
     float             dpi_scale = 1.0f; // Xft.dpi / 96
 
     std::vector<window_impl*> windows;
+    int                       modal = 0; // system dialogs open: input is held back
 
     // ---- events (filled by the reader thread)
     std::mutex              queue_mutex;
@@ -998,7 +1000,7 @@ client_message(connection& c, xcb_client_message_event_t const& ev)
     if (protocol == c.atom.wm_delete_window)
     {
         auto* const w = c.find(ev.window);
-        if (w && w->active) w->listener.on_close(); // the owner decides
+        if (w && w->active && !c.modal) w->listener.on_close(); // the owner decides
     }
     else if (protocol == c.atom.net_wm_ping)
     {
@@ -1053,6 +1055,7 @@ handle_event(connection& c, xcb_generic_event_t* event)
         auto* const ev = reinterpret_cast<xcb_key_press_event_t*>(event);
         auto* const w  = c.find(ev->event);
         if (!w) break;
+        if (c.modal && type == XCB_KEY_PRESS) break; // behind a system dialog
 #if defined(PURE_X11_XIM)
         // The input method first; it sends back the keys it does not take.
         if (w->ic_focused)
@@ -1069,19 +1072,21 @@ handle_event(connection& c, xcb_generic_event_t* event)
     case XCB_BUTTON_RELEASE: {
         auto const& ev = *reinterpret_cast<xcb_button_press_event_t*>(event);
         auto* const w  = c.find(ev.event);
-        if (w && w->active) button_event(c, *w, ev, type == XCB_BUTTON_PRESS);
+        // Behind a system dialog only releases get through.
+        if (w && w->active && !(c.modal && type == XCB_BUTTON_PRESS))
+            button_event(c, *w, ev, type == XCB_BUTTON_PRESS);
         break;
     }
     case XCB_MOTION_NOTIFY: {
         auto const& ev = *reinterpret_cast<xcb_motion_notify_event_t*>(event);
         auto* const w  = c.find(ev.event);
-        if (w && w->active) w->listener.on_cursor(c.to_logical(ev.event_x, ev.event_y));
+        if (w && w->active && !c.modal) w->listener.on_cursor(c.to_logical(ev.event_x, ev.event_y));
         break;
     }
     case XCB_ENTER_NOTIFY: {
         auto const& ev = *reinterpret_cast<xcb_enter_notify_event_t*>(event);
         auto* const w  = c.find(ev.event);
-        if (w && w->active) w->listener.on_cursor(c.to_logical(ev.event_x, ev.event_y));
+        if (w && w->active && !c.modal) w->listener.on_cursor(c.to_logical(ev.event_x, ev.event_y));
         break;
     }
     case XCB_LEAVE_NOTIFY: {
@@ -1575,19 +1580,24 @@ set_clipboard_text(std::string_view utf8)
 
 // ---------------------------------------------------------------------------- event loop
 
-int
-run_event_loop()
+namespace
 {
-    auto& c = conn();
-    running = true;
-    while (running)
+// The loop, until it is stopped or (for a system dialog) `done` says so.
+int
+event_loop(connection& c, std::function<bool()> const* done)
+{
+    while (running && !(done && (*done)()))
     {
         paint_dirty_windows(c); // presenting blocks while the display is behind (vsync)
         if (!running) break;
         xcb_flush(c.xcb);
 
+        int timeout = any_dirty(c) ? 0 : next_timeout(c);
+        // A dialog's end comes with a wake-up; this is in case it cannot.
+        if (done && (timeout < 0 || timeout > 100)) timeout = 100;
+
         pollfd fd{c.wake_fd, POLLIN, 0};
-        if (poll(&fd, 1, any_dirty(c) ? 0 : next_timeout(c)) > 0)
+        if (poll(&fd, 1, timeout) > 0)
         {
             std::uint64_t n;
             (void)read(c.wake_fd, &n, sizeof(n));
@@ -1606,6 +1616,44 @@ run_event_loop()
         fire_timers(c);
     }
     return 0;
+}
+} // namespace
+
+int
+run_event_loop()
+{
+    auto& c = conn();
+    running = true;
+    return event_loop(c, nullptr);
+}
+
+void
+run_modal_loop(std::function<bool()> const& done)
+{
+    auto& c = conn();
+    ++c.modal;
+    event_loop(c, &done);
+    --c.modal;
+}
+
+void
+wake_event_loop()
+{
+    wake(conn().wake_fd);
+}
+
+std::string
+acquire_parent_handle(std::uintptr_t owner)
+{
+    if (!conn().find(xcb_window_t(owner))) return {};
+    char handle[32];
+    std::snprintf(handle, sizeof(handle), "x11:%lx", static_cast<unsigned long>(owner));
+    return handle;
+}
+
+void
+release_parent_handle(std::uintptr_t)
+{
 }
 
 void

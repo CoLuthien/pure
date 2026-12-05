@@ -10,6 +10,7 @@ A Vulkan-based C++ GUI library with an [elements](../elements)-style API.
 | Build | CMake 3.24+, Ninja, Git | CMake 3.24+, Ninja, Git |
 | Vulkan | Vulkan SDK 1.3+ (headers, `glslc`) | Vulkan headers + `glslc` |
 | Window system | — | Wayland (default): `libwayland-dev wayland-protocols libxkbcommon-dev`; X11 (`-DPURE_LINUX_BACKEND=x11`, preset `linux-x11-debug`): `libxcb1-dev libxcb-xkb-dev libxcb-cursor-dev libxkbcommon-x11-dev`, optionally `libxcb-imdkit-dev` for input methods |
+| System dialogs | — | file dialogs: `libdbus-1-dev` + a running xdg-desktop-portal (else `zenity` / `kdialog`); message boxes: `zenity` or `kdialog` at run time |
 
 volk, VMA, FreeType and HarfBuzz are fetched automatically (FetchContent).
 The Vulkan loader is loaded at runtime, so it is not linked.

@@ -14,6 +14,7 @@
 
 #include "../post_queue.hpp"
 #include "../unix/common.hpp"
+#include "../unix/modal.hpp"
 
 #include <wayland-client.h>
 #include <wayland-cursor.h>
@@ -25,6 +26,7 @@
 #include "text-input-unstable-v3.h"
 #include "viewporter.h"
 #include "xdg-decoration-unstable-v1.h"
+#include "xdg-foreign-unstable-v2.h"
 #include "xdg-shell.h"
 
 #include <fcntl.h>
@@ -127,6 +129,12 @@ struct native_window::impl
     wp_viewport*                 viewport   = nullptr;
     wp_fractional_scale_v1*      fractional = nullptr;
 
+    // The window's name for other clients, while one of their dialogs
+    // (the desktop portal's) has it as its parent.
+    zxdg_exported_v2* exported = nullptr;
+    std::string       exported_handle;
+    int               export_refs = 0;
+
     int   width = 0, height = 0;                 // surface units
     int   pending_width = 0, pending_height = 0; // from xdg_toplevel.configure
     float surface_scale = 1.0f;                  // surface units -> physical pixels
@@ -163,8 +171,10 @@ struct connection
     zwp_text_input_manager_v3*       text_inputs   = nullptr;
     wl_data_device_manager*          data_devices  = nullptr;
     wl_seat*                         seat          = nullptr;
+    zxdg_exporter_v2*                exporter      = nullptr;
 
     std::vector<window_impl*> windows;
+    int                       modal = 0; // system dialogs open: input is held back
 
     // ---- pointer
     wl_pointer*                pointer       = nullptr;
@@ -291,7 +301,7 @@ xdg_toplevel_listener const toplevel_listener{
     .close =
         [](void* data, xdg_toplevel*) {
             auto* w = static_cast<window_impl*>(data);
-            if (w->active) w->listener.on_close(); // the owner decides
+            if (w->active && !conn().modal) w->listener.on_close(); // the owner decides
         },
     .configure_bounds = [](void*, xdg_toplevel*, std::int32_t, std::int32_t) {},
     .wm_capabilities  = [](void*, xdg_toplevel*, wl_array*) {},
@@ -412,7 +422,8 @@ wl_pointer_listener const pointer_listener{
             if (!c.pointer_focus) return;
             c.apply_cursor();
             c.pointer_pos = c.pointer_focus->to_logical(x, y);
-            if (c.pointer_focus->active) c.pointer_focus->listener.on_cursor(c.pointer_pos);
+            if (c.pointer_focus->active && !c.modal)
+                c.pointer_focus->listener.on_cursor(c.pointer_pos);
         },
     .leave =
         [](void*, wl_pointer*, std::uint32_t, wl_surface*) {
@@ -426,7 +437,8 @@ wl_pointer_listener const pointer_listener{
             auto& c = conn();
             if (!c.pointer_focus) return;
             c.pointer_pos = c.pointer_focus->to_logical(x, y);
-            if (c.pointer_focus->active) c.pointer_focus->listener.on_cursor(c.pointer_pos);
+            if (c.pointer_focus->active && !c.modal)
+                c.pointer_focus->listener.on_cursor(c.pointer_pos);
         },
     .button =
         [](void*,
@@ -439,6 +451,8 @@ wl_pointer_listener const pointer_listener{
             c.input_serial = serial;
             auto* const w  = c.pointer_focus;
             if (!w || !w->active) return;
+            // Behind a system dialog: only releases get through.
+            if (c.modal && state == WL_POINTER_BUTTON_STATE_PRESSED) return;
 
             mouse_button btn;
             switch (button)
@@ -488,7 +502,7 @@ wl_pointer_listener const pointer_listener{
             auto const a = c.axis;
             c.axis       = {};
             auto* const w = c.pointer_focus;
-            if (!w || !w->active) return;
+            if (!w || !w->active || c.modal) return;
 
             // In wheel notches, like Win32: discrete steps when the device
             // has them; continuous (touchpad) scrolling in steps of 15 units.
@@ -547,6 +561,7 @@ key_event(connection& c, xkb_keycode_t code, key_action action)
 {
     auto* const w = c.keyboard_focus;
     if (!w || !w->active || !c.key_state) return;
+    if (c.modal && action != key_action::release) return; // behind a system dialog
 
     key_info k;
     k.key       = translate_key(c, code);
@@ -752,7 +767,7 @@ zwp_text_input_v3_listener const text_input_listener{
             auto const preedit = std::exchange(c.pending_preedit, {});
             int const  cursor  = std::exchange(c.pending_preedit_cursor, 0);
             auto* const w      = c.text_input_focus;
-            if (!w || !w->active) return;
+            if (!w || !w->active || c.modal) return;
 
             if (!commit.empty())
             {
@@ -936,6 +951,9 @@ wl_registry_listener const registry_listener{
             else if (is(wl_data_device_manager_interface))
                 c.data_devices =
                     static_cast<wl_data_device_manager*>(bind(wl_data_device_manager_interface, 3));
+            else if (is(zxdg_exporter_v2_interface))
+                c.exporter =
+                    static_cast<zxdg_exporter_v2*>(bind(zxdg_exporter_v2_interface, 1));
             else if (is(wl_seat_interface) && !c.seat) // the first seat only
             {
                 c.seat = static_cast<wl_seat*>(bind(wl_seat_interface, 8));
@@ -1071,6 +1089,7 @@ native_window::impl::~impl()
         sync_text_input(c);
     }
 
+    if (exported) zxdg_exported_v2_destroy(exported);
     if (decoration) zxdg_toplevel_decoration_v1_destroy(decoration);
     if (toplevel) xdg_toplevel_destroy(toplevel);
     if (xdg) xdg_surface_destroy(xdg);
@@ -1301,18 +1320,21 @@ set_clipboard_text(std::string_view utf8)
 
 // ---------------------------------------------------------------------------- event loop
 
-int
-run_event_loop()
+namespace
 {
-    auto& c = conn();
-    running = true;
-    while (running)
+// The loop, until it is stopped or (for a system dialog) `done` says so.
+int
+event_loop(connection& c, std::function<bool()> const* done)
+{
+    while (running && !(done && (*done)()))
     {
         paint_dirty_windows(c); // presenting blocks while the display is behind (vsync)
         if (!running) break;
 
         while (wl_display_prepare_read(c.display) != 0) wl_display_dispatch_pending(c.display);
-        int const timeout = any_dirty(c) ? 0 : next_timeout(c);
+        int timeout = any_dirty(c) ? 0 : next_timeout(c);
+        // A dialog's end comes with a wake-up; this is in case it cannot.
+        if (done && (timeout < 0 || timeout > 100)) timeout = 100;
 
         short const out = wl_display_flush(c.display) < 0 && errno == EAGAIN ? POLLOUT : 0;
         int         wake_fd;
@@ -1351,6 +1373,72 @@ run_event_loop()
         fire_timers(c);
     }
     return 0;
+}
+
+zxdg_exported_v2_listener const exported_listener{
+    .handle =
+        [](void* data, zxdg_exported_v2*, char const* handle) {
+            static_cast<window_impl*>(data)->exported_handle = handle;
+        },
+};
+} // namespace
+
+int
+run_event_loop()
+{
+    auto& c = conn();
+    running = true;
+    return event_loop(c, nullptr);
+}
+
+void
+run_modal_loop(std::function<bool()> const& done)
+{
+    auto& c = conn();
+    ++c.modal;
+    event_loop(c, &done);
+    --c.modal;
+}
+
+void
+wake_event_loop()
+{
+    auto&           c = conn();
+    std::lock_guard lock{c.wake_mutex};
+    if (c.wake_fd >= 0)
+    {
+        std::uint64_t const one = 1;
+        (void)write(c.wake_fd, &one, sizeof(one));
+    }
+}
+
+// xdg-foreign: the compositor gives the window a name that another client
+// (the portal) can use to put its dialog on top of it.
+std::string
+acquire_parent_handle(std::uintptr_t owner)
+{
+    auto&       c = conn();
+    auto* const w = c.find(reinterpret_cast<wl_surface*>(owner));
+    if (!w || !c.exporter) return {};
+    if (!w->exported)
+    {
+        w->exported = zxdg_exporter_v2_export_toplevel(c.exporter, w->surface);
+        zxdg_exported_v2_add_listener(w->exported, &exported_listener, w);
+        wl_display_roundtrip(c.display); // the name comes as an event
+    }
+    ++w->export_refs;
+    return w->exported_handle.empty() ? std::string{} : "wayland:" + w->exported_handle;
+}
+
+void
+release_parent_handle(std::uintptr_t owner)
+{
+    auto&       c = conn();
+    auto* const w = c.find(reinterpret_cast<wl_surface*>(owner));
+    if (!w || !w->exported || --w->export_refs > 0) return;
+    zxdg_exported_v2_destroy(w->exported);
+    w->exported = nullptr;
+    w->exported_handle.clear();
 }
 
 void
