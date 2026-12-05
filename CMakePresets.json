@@ -41,23 +41,23 @@
       },
       {
          "name": "linux-debug",
-         "displayName": "Linux / X11 / clang / Debug",
+         "displayName": "Linux / Wayland / clang / Debug",
          "inherits": "linux-base",
          "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
       },
       {
          "name": "linux-release",
-         "displayName": "Linux / X11 / clang / Release",
+         "displayName": "Linux / Wayland / clang / Release",
          "inherits": "linux-base",
          "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
       },
       {
-         "name": "linux-wayland-debug",
-         "displayName": "Linux / Wayland / clang / Debug",
+         "name": "linux-x11-debug",
+         "displayName": "Linux / X11 (unfinished) / clang / Debug",
          "inherits": "linux-base",
          "cacheVariables": {
             "CMAKE_BUILD_TYPE": "Debug",
-            "PURE_LINUX_BACKEND": "wayland"
+            "PURE_LINUX_BACKEND": "x11"
          }
       }
    ],
@@ -66,7 +66,7 @@
       { "name": "windows-release",     "configurePreset": "windows-release" },
       { "name": "linux-debug",         "configurePreset": "linux-debug" },
       { "name": "linux-release",       "configurePreset": "linux-release" },
-      { "name": "linux-wayland-debug", "configurePreset": "linux-wayland-debug" }
+      { "name": "linux-x11-debug",     "configurePreset": "linux-x11-debug" }
    ],
    "testPresets": [
       { "name": "windows-debug", "configurePreset": "windows-debug", "output": { "outputOnFailure": true } },

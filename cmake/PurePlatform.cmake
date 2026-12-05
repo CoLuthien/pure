@@ -32,9 +32,16 @@ elseif (PURE_WINDOW_SYSTEM STREQUAL "wayland")
    find_package(PkgConfig REQUIRED)
    pkg_check_modules(PURE_WAYLAND REQUIRED IMPORTED_TARGET
       wayland-client
+      wayland-cursor
       xkbcommon
    )
-   # TODO: generate xdg-shell protocol sources with wayland-scanner
+   # Protocol XMLs and the scanner (host generates the protocol sources).
+   pkg_get_variable(PURE_WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
+   pkg_get_variable(PURE_WAYLAND_SCANNER_BIN wayland-scanner wayland_scanner)
+   if (NOT PURE_WAYLAND_PROTOCOLS_DIR OR NOT PURE_WAYLAND_SCANNER_BIN)
+      message(FATAL_ERROR "pure: wayland-protocols and wayland-scanner are required")
+   endif()
+   find_program(PURE_WAYLAND_SCANNER NAMES wayland-scanner HINTS "${PURE_WAYLAND_SCANNER_BIN}")
    target_compile_definitions(pure_platform INTERFACE PURE_PLATFORM_WAYLAND)
    target_link_libraries(pure_platform INTERFACE PkgConfig::PURE_WAYLAND)
 
