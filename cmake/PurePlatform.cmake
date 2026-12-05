@@ -20,12 +20,25 @@ if (PURE_WINDOW_SYSTEM STREQUAL "win32")
 
 elseif (PURE_WINDOW_SYSTEM STREQUAL "x11")
    set(PURE_VK_PLATFORM_DEFINE VK_USE_PLATFORM_XCB_KHR)
-   find_package(X11 REQUIRED)
-   if (NOT TARGET X11::xcb)
-      message(FATAL_ERROR "pure: libxcb development files not found (e.g. libxcb1-dev)")
-   endif()
+   find_package(PkgConfig REQUIRED)
+   pkg_check_modules(PURE_X11 REQUIRED IMPORTED_TARGET
+      xcb
+      xcb-xkb
+      xcb-cursor
+      xkbcommon
+      xkbcommon-x11
+   )
    target_compile_definitions(pure_platform INTERFACE PURE_PLATFORM_X11)
-   target_link_libraries(pure_platform INTERFACE X11::xcb)
+   target_link_libraries(pure_platform INTERFACE PkgConfig::PURE_X11)
+   # Input methods (XIM) through xcb-imdkit; without it only dead keys /
+   # compose sequences work.
+   pkg_check_modules(PURE_XIM IMPORTED_TARGET xcb-imdkit)
+   if (PURE_XIM_FOUND)
+      target_compile_definitions(pure_platform INTERFACE PURE_X11_XIM)
+      target_link_libraries(pure_platform INTERFACE PkgConfig::PURE_XIM)
+   else()
+      message(STATUS "pure: xcb-imdkit not found, building without input method (XIM) support")
+   endif()
 
 elseif (PURE_WINDOW_SYSTEM STREQUAL "wayland")
    set(PURE_VK_PLATFORM_DEFINE VK_USE_PLATFORM_WAYLAND_KHR)

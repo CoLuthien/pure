@@ -53,7 +53,7 @@
       },
       {
          "name": "linux-x11-debug",
-         "displayName": "Linux / X11 (unfinished) / clang / Debug",
+         "displayName": "Linux / X11 / clang / Debug",
          "inherits": "linux-base",
          "cacheVariables": {
             "CMAKE_BUILD_TYPE": "Debug",
@@ -70,6 +70,7 @@
    ],
    "testPresets": [
       { "name": "windows-debug", "configurePreset": "windows-debug", "output": { "outputOnFailure": true } },
-      { "name": "linux-debug",   "configurePreset": "linux-debug",   "output": { "outputOnFailure": true } }
+      { "name": "linux-debug",   "configurePreset": "linux-debug",   "output": { "outputOnFailure": true } },
+      { "name": "linux-x11-debug", "configurePreset": "linux-x11-debug", "output": { "outputOnFailure": true } }
    ]
 }

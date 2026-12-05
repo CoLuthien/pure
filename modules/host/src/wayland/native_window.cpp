@@ -13,6 +13,7 @@
 #include <pure/host/native_window.hpp>
 
 #include "../post_queue.hpp"
+#include "../unix/common.hpp"
 
 #include <wayland-client.h>
 #include <wayland-cursor.h>
@@ -58,41 +59,6 @@ namespace pure::host
 namespace
 {
 using clock = std::chrono::steady_clock;
-
-// PURE_SCALE_FACTOR multiplies the output scale (debugging aid).
-float
-user_scale_factor()
-{
-    static float const factor = [] {
-        char const* s = std::getenv("PURE_SCALE_FACTOR");
-        if (!s) return 1.0f;
-        float const f = std::strtof(s, nullptr);
-        return f > 0.0f ? f : 1.0f;
-    }();
-    return factor;
-}
-
-// Decodes UTF-8 (invalid bytes are skipped).
-std::u32string
-decode_utf8(std::string_view s)
-{
-    std::u32string out;
-    for (std::size_t i = 0; i < s.size();)
-    {
-        auto const b = static_cast<unsigned char>(s[i]);
-        int        n = b < 0x80 ? 1 : (b >> 5) == 6 ? 2 : (b >> 4) == 14 ? 3 : (b >> 3) == 30 ? 4 : 0;
-        if (n == 0 || i + n > s.size())
-        {
-            ++i;
-            continue;
-        }
-        char32_t cp = n == 1 ? b : b & (0x7F >> n);
-        for (int k = 1; k < n; ++k) cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3F);
-        out += cp;
-        i += n;
-    }
-    return out;
-}
 
 // Writes all of data to fd. SIGPIPE (the reader went away) is held back
 // for this thread and discarded, so it cannot kill the process.
@@ -559,61 +525,6 @@ wl_pointer_listener const pointer_listener{
 
 // ---------------------------------------------------------------------------- keyboard
 
-key_code
-keysym_to_key(xkb_keysym_t sym)
-{
-    if (sym >= XKB_KEY_a && sym <= XKB_KEY_z) return static_cast<key_code>('A' + (sym - XKB_KEY_a));
-    if (sym >= XKB_KEY_A && sym <= XKB_KEY_Z) return static_cast<key_code>(sym);
-    if (sym >= XKB_KEY_0 && sym <= XKB_KEY_9) return static_cast<key_code>(sym);
-    switch (sym)
-    {
-    case XKB_KEY_space:
-        return key_code::space;
-    case XKB_KEY_Escape:
-        return key_code::escape;
-    case XKB_KEY_Return:
-    case XKB_KEY_KP_Enter:
-        return key_code::enter;
-    case XKB_KEY_Tab:
-    case XKB_KEY_ISO_Left_Tab:
-        return key_code::tab;
-    case XKB_KEY_BackSpace:
-        return key_code::backspace;
-    case XKB_KEY_Left:
-    case XKB_KEY_KP_Left:
-        return key_code::left;
-    case XKB_KEY_Right:
-    case XKB_KEY_KP_Right:
-        return key_code::right;
-    case XKB_KEY_Up:
-    case XKB_KEY_KP_Up:
-        return key_code::up;
-    case XKB_KEY_Down:
-    case XKB_KEY_KP_Down:
-        return key_code::down;
-    case XKB_KEY_Home:
-    case XKB_KEY_KP_Home:
-        return key_code::home;
-    case XKB_KEY_End:
-    case XKB_KEY_KP_End:
-        return key_code::end;
-    case XKB_KEY_Page_Up:
-    case XKB_KEY_KP_Page_Up:
-        return key_code::page_up;
-    case XKB_KEY_Page_Down:
-    case XKB_KEY_KP_Page_Down:
-        return key_code::page_down;
-    case XKB_KEY_Insert:
-    case XKB_KEY_KP_Insert:
-        return key_code::insert;
-    case XKB_KEY_Delete:
-    case XKB_KEY_KP_Delete:
-        return key_code::del;
-    default:
-        return key_code::unknown;
-    }
-}
-
 // The key, independent of Shift (like a Win32 virtual key): the unshifted
 // symbol of the active layout, or of the first layout for non-Latin ones,
 // so that Ctrl+C works whatever the layout.
@@ -683,12 +594,8 @@ key_event(connection& c, xkb_keycode_t code, key_action action)
 void
 load_compose_table(connection& c)
 {
-    char const* locale = std::getenv("LC_ALL");
-    if (!locale || !*locale) locale = std::getenv("LC_CTYPE");
-    if (!locale || !*locale) locale = std::getenv("LANG");
-    if (!locale || !*locale) locale = "C";
     c.compose_table =
-        xkb_compose_table_new_from_locale(c.xkb, locale, XKB_COMPOSE_COMPILE_NO_FLAGS);
+        xkb_compose_table_new_from_locale(c.xkb, compose_locale(), XKB_COMPOSE_COMPILE_NO_FLAGS);
     if (c.compose_table)
         c.compose = xkb_compose_state_new(c.compose_table, XKB_COMPOSE_STATE_NO_FLAGS);
 }
